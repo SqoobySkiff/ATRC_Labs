@@ -1,0 +1,270 @@
+from datetime import datetime, timedelta, timezone
+from fastapi.testclient import TestClient
+
+from app.db.seed import DEMO_RACK_DEVICE_TOKEN
+
+def _login(client: TestClient, email: str, password: str) -> str:
+    resp = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["access_token"]
+
+def test_health_and_auth_rbac(client: TestClient) -> None:
+    health = client.get("/api/v1/health")
+    assert health.status_code == 200
+    assert health.json()["database"] == "connected"
+
+    member_token = _login(client, "vadym.karban@nure.ua", "StudentPass123!")
+    denied = client.get("/api/v1/users", headers={"Authorization": f"Bearer {member_token}"})
+    assert denied.status_code == 403
+
+    admin_token = _login(client, "admin@nure.ua", "AdminPass123!")
+    users_resp = client.get("/api/v1/users", headers={"Authorization": f"Bearer {admin_token}"})
+    assert users_resp.status_code == 200
+    assert len(users_resp.json()) >= 4
+
+def test_rack_creation_scheme_and_qr_lookup(client: TestClient) -> None:
+    admin_token = _login(client, "admin@nure.ua", "AdminPass123!")
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    create_resp = client.post(
+        "/api/v1/racks",
+        json={
+            "code": "rack-test-02",
+            "name": "Тестовий стелаж 2х2",
+            "location": "Лабораторія 405",
+            "rows_count": 2,
+            "cols_count": 2,
+            "ble_mac_address": "11:22:33:44:55:66",
+            "default_baseline_mm": 320,
+        },
+        headers=headers,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    rack_data = create_resp.json()
+    assert rack_data["device_token"].startswith("srk_dev_")
+
+    scheme_resp = client.get(f"/api/v1/racks/{rack_data['id']}/scheme", headers=headers)
+    assert scheme_resp.status_code == 200
+    cells = scheme_resp.json()["cells"]
+    assert [c["cell_code"] for c in cells] == ["A1", "A2", "B1", "B2"]
+
+    qr_token = cells[0]["qr_token"]
+    qr_resp = client.get(f"/api/v1/cells/by-qr/{qr_token}", headers=headers)
+    assert qr_resp.status_code == 200
+    assert qr_resp.json()["cell"]["cell_code"] == "A1"
+
+def test_ble_calibration_and_audit_logs(client: TestClient) -> None:
+    tech_token = _login(client, "tech@nure.ua", "TechPass123!")
+    headers = {"Authorization": f"Bearer {tech_token}"}
+
+    racks = client.get("/api/v1/racks", headers=headers).json()
+    rack_id = racks[0]["id"]
+    cells = client.get(f"/api/v1/racks/{rack_id}/scheme", headers=headers).json()["cells"]
+    cell_a2_id = next(c["id"] for c in cells if c["cell_code"] == "A2")
+
+    cal_resp = client.post(
+        f"/api/v1/cells/{cell_a2_id}/calibration",
+        json={
+            "baseline_mm": 285,
+            "threshold_delta_mm": 30,
+            "hysteresis_mm": 12,
+            "debounce_ms": 3500,
+            "sample_sigma_mm": 0.9,
+            "source": "ANDROID_BLE",
+        },
+        headers=headers,
+    )
+    assert cal_resp.status_code == 200, cal_resp.text
+    assert cal_resp.json()["new_baseline_mm"]["mm"] == 285
+
+    logs_resp = client.get(f"/api/v1/cells/{cell_a2_id}/calibration-logs", headers=headers)
+    assert logs_resp.status_code == 200
+    assert len(logs_resp.json()) >= 1
+
+def test_booking_validation_conflict_and_placement_confirm(client: TestClient) -> None:
+    student_token = _login(client, "vadym.karban@nure.ua", "StudentPass123!")
+    admin_token = _login(client, "admin@nure.ua", "AdminPass123!")
+    student_headers = {"Authorization": f"Bearer {student_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    racks = client.get("/api/v1/racks", headers=student_headers).json()
+    cells = client.get(f"/api/v1/racks/{racks[0]['id']}/scheme", headers=student_headers).json()["cells"]
+    cell_a3 = next(c for c in cells if c["cell_code"] == "A3")
+
+    tall_item = client.post(
+        "/api/v1/items",
+        json={
+            "sku": "TALL-999",
+            "name_uk": "Великогабаритний штатив",
+            "name_en": "Tall Tripod",
+            "category": "Аксесуари",
+            "expected_height_mm": 295,
+            "height_tolerance_mm": 15,
+        },
+        headers=admin_headers,
+    ).json()
+
+    start_dt = datetime.now(timezone.utc) + timedelta(minutes=5)
+    end_dt = start_dt + timedelta(hours=2)
+
+    too_tall_resp = client.post(
+        "/api/v1/bookings",
+        json={
+            "cell_id": cell_a3["id"],
+            "item_id": tall_item["id"],
+            "start_time": start_dt.isoformat(),
+            "end_time": end_dt.isoformat(),
+        },
+        headers=student_headers,
+    )
+    assert too_tall_resp.status_code == 422
+
+    items = client.get("/api/v1/items", headers=student_headers).json()
+    multimeter = next(i for i in items if i["sku"] == "MM-UNIT-02")
+
+    booking_resp = client.post(
+        "/api/v1/bookings",
+        json={
+            "cell_id": cell_a3["id"],
+            "item_id": multimeter["id"],
+            "start_time": start_dt.isoformat(),
+            "end_time": end_dt.isoformat(),
+        },
+        headers=student_headers,
+    )
+    assert booking_resp.status_code == 201
+    booking_id = booking_resp.json()["id"]
+
+    overlap_resp = client.post(
+        "/api/v1/bookings",
+        json={
+            "cell_id": cell_a3["id"],
+            "item_id": multimeter["id"],
+            "start_time": (start_dt + timedelta(minutes=30)).isoformat(),
+            "end_time": (end_dt + timedelta(minutes=30)).isoformat(),
+        },
+        headers=student_headers,
+    )
+    assert overlap_resp.status_code == 409
+
+    client.post(
+        "/api/v1/telemetry/stream",
+        json={"rack_id": "rack-lab-01", "cell_code": "A3", "distance_mm": 234, "is_present": True},
+        headers={"X-Device-Token": DEMO_RACK_DEVICE_TOKEN, "X-Rack-Code": "rack-lab-01"},
+    )
+    confirm_resp = client.post(
+        "/api/v1/placements/confirm",
+        json={"booking_id": booking_id, "event_type": "PLACEMENT_CONFIRMED", "source_channel": "ANDROID_QR"},
+        headers=student_headers,
+    )
+    assert confirm_resp.status_code == 201
+    assert confirm_resp.json()["sensor_verified"] is True
+    assert confirm_resp.json()["booking_status"] == "CONFIRMED"
+
+def test_stream_batch_and_websocket_live_push(client: TestClient) -> None:
+    bad_auth = client.post(
+        "/api/v1/telemetry/stream",
+        json={"rack_id": "rack-lab-01", "cell_code": "A2", "distance_mm": 150, "is_present": True},
+        headers={"X-Device-Token": "wrong-token"},
+    )
+    assert bad_auth.status_code == 401
+
+    dev_headers = {"X-Device-Token": DEMO_RACK_DEVICE_TOKEN, "X-Rack-Code": "rack-lab-01"}
+    with client.websocket_connect("/ws/v1/racks/rack-lab-01/live") as ws:
+        stream_resp = client.post(
+            "/api/v1/telemetry/stream",
+            json={"rack_id": "rack-lab-01", "cell_code": "A2", "distance_mm": 145, "is_present": True},
+            headers=dev_headers,
+        )
+        assert stream_resp.status_code == 201
+        assert stream_resp.json()["transition_recorded"] is True
+
+        msg1 = ws.receive_json()
+        msg2 = ws.receive_json()
+        assert msg1["event"] == "CELL_DISTANCE_UPDATED"
+        assert msg2["event"] == "TRANSITION_OCCURRED"
+
+    t_batch = datetime.now(timezone.utc) - timedelta(minutes=1)
+    batch_body = {
+        "rack_id": "rack-lab-01",
+        "firmware_version": "1.2.1",
+        "sent_at": datetime.now(timezone.utc).isoformat(),
+        "readings": [
+            {
+                "cell_code": "B1",
+                "timestamp": t_batch.isoformat(),
+                "distance_mm": 190,
+                "baseline_mm": 300,
+                "is_present": True,
+                "signal_quality": 0.95,
+            }
+        ],
+        "transitions": [],
+    }
+    first = client.post("/api/v1/telemetry/batch", json=batch_body, headers=dev_headers)
+    assert first.status_code == 200
+    assert first.json()["inserted_readings"] == 1
+    second = client.post("/api/v1/telemetry/batch", json=batch_body, headers=dev_headers)
+    assert second.status_code == 200
+    assert second.json()["deduplicated_readings"] == 1
+
+def test_i18n_units_collation_and_gdpr_lifecycle(client: TestClient) -> None:
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "gdpr.student@nure.ua",
+            "full_name": "Тестовий Користувач",
+            "password": "StrongPassword123!",
+            "preferred_locale": "en",
+            "unit_system": "imperial",
+            "timezone": "America/New_York",
+        },
+    )
+    assert reg.status_code == 201
+    token = _login(client, "gdpr.student@nure.ua", "StrongPassword123!")
+
+    items_en = client.get(
+        "/api/v1/items",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept-Language": "en-US",
+            "X-Unit-System": "imperial",
+            "X-Timezone": "America/New_York",
+        },
+    )
+    assert items_en.status_code == 200
+    first_item = items_en.json()[0]
+    assert first_item["expected_height"]["display_unit"] == "in"
+    assert first_item["created_at"]["timezone"] == "America/New_York"
+    assert first_item["created_at"]["text_direction"] == "ltr"
+
+    items_uk = client.get(
+        "/api/v1/items",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept-Language": "uk-UA",
+            "X-Unit-System": "metric",
+        },
+    )
+    assert items_uk.status_code == 200
+    assert items_uk.json()[0]["expected_height"]["display_unit"] == "мм"
+
+    assert client.get("/api/v1/analytics/aggregates", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    assert client.get("/api/v1/discrepancies", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+    export_resp = client.get("/api/v1/users/me/export", headers={"Authorization": f"Bearer {token}"})
+    assert export_resp.status_code == 200
+    assert export_resp.json()["profile"]["email"] == "gdpr.student@nure.ua"
+
+    del_resp = client.delete(
+        "/api/v1/users/me",
+        headers={"Authorization": f"Bearer {token}", "Accept-Language": "uk"},
+    )
+    assert del_resp.status_code == 200
+    assert "GDPR" in del_resp.json()["message"]
+
+    retry_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "gdpr.student@nure.ua", "password": "StrongPassword123!"},
+    )
+    assert retry_login.status_code == 401

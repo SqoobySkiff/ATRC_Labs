@@ -1,0 +1,360 @@
+# Vision and Scope Document
+### for
+## SmartRack: IoT-Enabled Cell Occupancy Accounting System
+### Version 1.1
+Prepared by: Vadym Karban  
+Organization: Kharkiv National University of Radio Electronics (NURE)  
+Date: November 2026  
+
+---
+
+## Table of Contents
+- [Revision History](#revision-history)
+- [1. Business Requirements](#1-business-requirements)
+  - [1.1. Background](#11-background)
+  - [1.2. Business Opportunity](#12-business-opportunity)
+  - [1.3. Business Objectives and Success Criteria](#13-business-objectives-and-success-criteria)
+  - [1.4. Customer or Market Needs](#14-customer-or-market-needs)
+  - [1.5. Business Risks](#15-business-risks)
+- [2. Vision of the Solution](#2-vision-of-the-solution)
+  - [2.1. Vision Statement](#21-vision-statement)
+  - [2.2. Major Features](#22-major-features)
+  - [2.3. Assumptions and Dependencies](#23-assumptions-and-dependencies)
+- [3. Scope and Limitations](#3-scope-and-limitations)
+  - [3.1. Scope of Initial Release](#31-scope-of-initial-release)
+  - [3.2. Scope of Subsequent Releases](#32-scope-of-subsequent-releases)
+  - [3.3. Limitations and Exclusions](#33-limitations-and-exclusions)
+- [4. Business Context](#4-business-context)
+  - [4.1. Stakeholder Profiles](#41-stakeholder-profiles)
+  - [4.2. Project Priorities](#42-project-priorities)
+  - [4.3. Operating Environment](#43-operating-environment)
+
+---
+
+## Revision History
+
+| Document Version | Date | Author | Description of Changes |
+| :--- | :--- | :--- | :--- |
+| 1.0 | 18.10.2026 | Vadym Karban | Initial specification draft establishing baseline 5-tier architecture, Privacy-by-Design scalar distance sensing, Discrepancy Rule Engine, and LLM diagnostic concept across a 2-semester academic roadmap. |
+| 1.1 | 06.11.2026 | Vadym Karban | Major comprehensive revision addressing domain review: separated competitor analysis into 1.2 with named analogs and comparison table; restructured 1.3 to Wiegers standard with baselines, metrics, and BO-to-SC mapping; consolidated 2.2 into 9 capability features; harmonized deferred features (DF-1..DF-4); aligned sensing physics limitations in 3.3 (25 mm floor, FoV, height ambiguity); detailed LittleFS flash ring buffering; formalized 10-table ER schema; defined GDPR data minimization boundaries; resolved state nomenclature and QR protocol ambiguities. |
+
+---
+
+## 1. Business Requirements
+
+### 1.1. Background
+In shared educational laboratories (University Makerspaces, FabLabs, hardware engineering workshops), tool cribs, coworking spaces, internal micro-fulfillment lockers, and humanitarian relief distribution hubs, physical storage racks form the backbone of equipment inventory management. In these shared environments, dozens of students, researchers, and technicians autonomously check out, use, and return valuable tools, electronic measurement equipment (oscilloscopes, multimeters, soldering stations), and component kits.
+
+However, these facilities suffer from persistent, systemic discrepancies between the logical inventory state (recorded reservations and checkout transactions in software databases) and the actual physical reality of storage shelves:
+* Slot Misplacement: A user reserves compartment `B2` for a high-value measurement instrument, but absentmindedly places the item into the adjacent unoccupied slot `B3`.
+* Fictitious / Unfulfilled Confirmation: A user confirms "Item Placed" via a software interface to close a checkout transaction, but fails to physically deposit the tool (e.g., forgets it on a workbench or walks away with it), leaving the compartment physically empty while the database marks it as returned.
+* Premature or Unregistered Movement: Equipment is physically removed from a compartment before completing the checkout process, or unregistered third-party tools and materials are placed into unoccupied compartments without booking.
+* Severe Administrative Overhead: Laboratory assistants and facility managers spend an estimated 4 to 5 hours each week conducting manual physical inventory audits, searching bench-by-bench to locate misplaced instruments and resolve booking discrepancies.
+
+### 1.2. Business Opportunity
+There is a distinct, rapidly growing demand for non-intrusive, cost-effective, and automated storage accounting infrastructure. The global smart inventory and automated storage market is projected to expand from $2.1 billion in 2024 to over $4.2 billion by 2030 (CAGR ~11.8%). While large-scale industrial warehouses deploy high-end automated solutions, small-to-medium educational makerspaces, university departments, and research labs remain severely underserved due to budget constraints, physical space limits, and privacy concerns.
+
+#### Analog Solutions & Competitor Analysis:
+Existing commercial approaches fail to meet the unique requirements of educational and civil collaborative spaces:
+1. Industrial RFID Tool Cabinets (e.g., CribMaster, Stanley Vidmar Smart Lockers):
+    Mechanism:* Passive or active RFID tags affixed to every inventory item, scanned by near-field antennas embedded inside metallic drawers.
+    Deficiencies:* Exorbitant capital expenditure ($10,000–$35,000+ per cabinet); metal shielding and electromagnetic interference cause frequent missed tags; unable to measure physical vertical clearance or detect untagged foreign objects.
+2. Overhead Computer Vision & Optical Shelving (e.g., Amazon Just Walk Out, AiFi Smart Shelf):
+    Mechanism:* Ceiling-mounted RGB/depth cameras continuously tracking human hands and shelf items using computer vision and deep learning.
+    Deficiencies:* Extreme hardware and computational expense; severe line-of-sight occlusion caused by users' bodies and shelf dividers; critical invasion of personal privacy. Under European GDPR regulations (Articles 5, 9) and academic institutional policies, capturing continuous video streams of students and personnel in shared rooms creates severe legal liabilities and user resistance.
+3. Automated Storage and Retrieval Systems (ASRS / Vertical Lift Modules, e.g., Modula, Kardex Remstar):
+    Mechanism:* Heavy automated robotic elevator platforms delivering storage trays to a single operator access window.
+    Deficiencies:* Prohibitive capital investment ($40,000–$100,000+), massive physical footprint, high mechanical maintenance overhead, and complete incompatibility with standard laboratory shelving.
+
+#### Table 1 – Comparative Analysis of Storage Accounting Solutions
+| Evaluation Criterion | Industrial RFID Cabinets (CribMaster) | Optical Computer Vision (Amazon / AiFi) | Automated Vertical Lift (Modula ASRS) | SmartRack IoT System (Our Solution) |
+| :--- | :--- | :--- | :--- | :--- |
+| Unit Capital Cost (CAPEX) | Extreme ($10,000–$35,000) | Extreme ($15,000–$50,000+) | Exorbitant ($40,000–$100,000) | Ultra-Low (<$35 per 6-cell unit) |
+| Privacy & GDPR Compliance | High (Tag IDs only) | Critical Violation (Video/Biometric) | High (Mechanical enclosure) | 100% Privacy-by-Design (1D Scalar Distance Only) |
+| Line-of-Sight Occlusion | Moderate (RF reflections) | Severe (Hand/Body occlusion) | None (Enclosed mechanical) | Immune (Sensors mounted inside cell roof) |
+| Installation Complexity | Proprietary heavy cabinet | Multi-camera ceiling calibration | Heavy civil installation | Retrofittable onto standard shelving |
+| Per-Item Consumable Cost | High ($0.50–$5.00/tag) | None | None | None (No tags or markers required) |
+| Vertical Clearance Check | No (Presence only) | Partial (Pixel depth) | No | Yes (Precise millimeter ToF clearance) |
+| AI Root-Cause Diagnostics | None (Binary error code) | Cloud proprietary | None | LLM Spatio-Temporal Synthesis (Ukrainian/English) |
+
+#### Total Cost of Ownership (TCO) & Deployment Model:
+SmartRack addresses this market gap as a lightweight, modular hardware-software retrofit for standard laboratory and industrial shelving units. Rather than replacing existing furniture, SmartRack attaches low-cost sensor rails to existing shelves:
+* Academic Open-Source Core: The core server software, web dashboard, and mobile client are distributed under an open-source academic license, eliminating recurring software license fees for universities and makerspaces.
+* Low-Cost Retrofit Hardware Kit: Standard bill of materials using commercial off-the-shelf (COTS) components (ESP32 microcontroller, I2C multiplexer, laser Time-of-Flight sensors) costs under $35.00 USD for a 4-to-6-cell unit.
+* Phase 2 Expansion Path: Subsequent commercialization (Release 2.0+) will introduce turnkey pre-assembled sensor rails and an optional hosted multi-facility cloud management tier for large-scale institutional networks.
+
+### 1.3. Business Objectives and Success Criteria
+The project's business objectives focus on tangible operational and economic outcomes for laboratory operations, with measurable success criteria mapped directly to each objective.
+
+#### Business Objectives (BO):
+* BO-1: Manual Inventory Audit Time Reduction. Reduce the staff time required for weekly manual inventory audits and locating misplaced equipment from a baseline of ~4.5 hours/week to under 1.0 hour/week (a reduction of at least 75%) within 3 months of deployment.
+* BO-2: Inventory Discrepancy & Misplacement Minimization. Reduce the rate of unresolved inventory discrepancies (untracked swaps, misplaced tools, unreturned gear) from a baseline of ~18% of monthly reservation transactions to under 3.0% of total monthly transactions.
+* BO-3: Rapid Detection and Actionable Guidance for Misplacement Events. Reduce the Mean Time to Incident Resolution (MTTR) for equipment misplacements from an operational baseline of 3–5 days to under 2.0 hours, by automatically dispatching contextual, actionable guidance to operators within 5 seconds of discrepancy rule validation completion.
+* BO-4: Highly Affordable Retrofit Hardware Total Cost of Ownership (TCO). Maintain an assembled hardware Bill of Materials (BOM) cost of under $35.00 USD per 4-to-6-cell smart rack unit, enabling widespread adoption across university makerspaces with zero external hardware grants.
+* BO-5: Resilient Offline Telemetry Retention. Ensure zero data loss of critical compartment state transitions during campus network or Wi-Fi outages of up to 48 hours, automatically reconciling buffered events upon reconnection.
+
+#### Success Criteria (SC):
+* SC-1: Audit Labor Savings. Staff timesheets demonstrate a verified reduction in weekly manual audit labor of $\ge 75\%$ across the pilot testing period (satisfies BO-1).
+* SC-2: Discrepancy Diagnostic Accuracy. The integrated diagnostic engine achieves $\ge 90\%$ diagnostic accuracy when evaluated against a benchmark ground-truth test suite of 50 labeled discrepancy scenarios (simulated swaps, fictitious confirmations, unauthorized removals, dimension mismatches), producing actionable operator recommendations (satisfies BO-2, BO-3).
+* SC-3: System Notification & Live Visualization Responsiveness. 
+  * Automated discrepancy notifications are dispatched to the web management console within $\le 5.0	ext{ seconds}$ after the discrepancy rule validation window completes (satisfies BO-3).
+  * Live 2D rack visualizer reflects physical state transitions within $\le 1.5	ext{ seconds}$ from backend event ingestion to client DOM render via WebSockets (satisfies BO-3).
+* SC-4: Hardware Budget Verification. Fully itemized procurement invoices confirm the complete hardware Bill of Materials (BOM) for a functional 4-to-6-cell rack prototype does not exceed $35.00 USD (satisfies BO-4).
+* SC-5: Offline Event Recovery. During simulated network disconnect tests lasting up to 60 minutes with 100 forced state transitions, 100% of locally buffered transitions are recovered, deduplicated, and persisted into the database upon reconnection (satisfies BO-5).
+
+#### Table 2 – Business Objective to Success Criteria Mapping
+| Business Objective (BO) | Operational Baseline | Target Metric | Mapped Success Criteria (SC) | Measurement Method |
+| :--- | :--- | :--- | :--- | :--- |
+| BO-1: Audit Time Reduction | ~4.5 hours/week manual audit | $\le 1.0	ext{ hour/week}$ ($\ge 75\%$ savings) | SC-1 | Weekly laboratory staff time logs |
+| BO-2: Discrepancy Minimization | ~18% of reservations conflicted | $<3.0\%$ unresolved discrepancies | SC-2 | Discrepancy log resolution ratio |
+| BO-3: Rapid Detection & Guidance | 3–5 days detection lag | Alert $\le 5	ext{ s}$ post-rule; MTTR $<2	ext{ h}$ | SC-2, SC-3 | Automated event timestamp audits |
+| BO-4: Low Hardware TCO | $10,000+ commercial cabinets | $\le $35.00	ext{ USD}$ per 4–6 cells | SC-4 | Verified hardware BOM procurement audit |
+| BO-5: Resilient Offline Retention | 100% data loss during Wi-Fi drops | 0 lost events (up to 1,000 records) | SC-5 | Network disconnect/reconnect test script |
+
+### 1.4. Customer or Market Needs
+The proposed system addresses the primary operational needs of makerspace administrators, laboratory assistants, and end users (students, researchers, technicians):
+* CN-1: Non-Intrusive, Privacy-Preserving Physical Accounting: Users and institutional administrators require reliable physical verification of stored assets without subjecting people to video surveillance, optical imaging, or biometric tracking in shared university spaces.
+* CN-2: Frictionless On-Site Shelf Identification: Lab users require rapid, touchless association of their mobile device with a specific physical storage compartment directly at the shelf, eliminating cumbersome manual database searches or paper clipboards.
+ CN-3: Actionable Guidance for Human Inventory Errors: Operators require clear, context-aware natural language explanations detailing what happened, why it occurred, and how* to resolve the conflict (e.g., offering a single-click action to reassign a booking to the actual cell), rather than opaque error codes.
+* CN-4: Tool-Free Field Maintenance & Calibration: Maintenance technicians require a straightforward, digital method to calibrate empty compartment baselines and noise thresholds on-site without dismantling physical shelving or disassembling sensor enclosures.
+* CN-5: Centralized Real-Time Utilization Visibility: Management requires an interactive overview displaying live compartment occupancy, space utilization metrics, turnover rates, and automated historical transition logs.
+
+#### Customer Hardware and Software Environment:
+* Storage Shelving Infrastructure: Standard laboratory, industrial, or warehouse modular shelving constructed from steel, aluminum, or wood, featuring compartment heights between $200	ext{ mm}$ and $500	ext{ mm}$ and widths between $250	ext{ mm}$ and $600	ext{ mm}$.
+* Facility Network Infrastructure: Standard 2.4 GHz 802.11 b/g/n Wi-Fi coverage across the laboratory or storage facility with WPA2-Personal or WPA2-Enterprise authentication, operating with potential RF shielding or intermittent dead zones.
+* End-User & Field Hardware: Standard Android mobile devices running Android 10.0 (API Level 29) or higher, equipped with an autofocus rear camera for optical code capture and Bluetooth Low Energy (BLE 4.2+) hardware.
+* Administrative Workstations: Standard desktop or laptop computers running modern evergreen web browsers (Google Chrome 110+, Mozilla Firefox 110+, Apple Safari 16+, Microsoft Edge).
+* Ambient Environmental Conditions: Indoor educational or light-industrial facility with ambient temperatures between 15°C and 35°C, relative humidity between 20% and 75% non-condensing, and ambient optical lighting between 200 and 800 lux.
+
+### 1.5. Business Risks
+The project addresses technical, operational, schedule, and dependency risks across its 2-semester lifecycle:
+
+#### Table 3 – Business, Project, and Technical Risks
+| Risk ID | Risk Category | Risk Description | Severity | Mitigation Strategy |
+| :--- | :--- | :--- | :--- | :--- |
+| BR-1 | Technical (Sensing) | Optical / Acoustic Interference & Material Absorption. Ambient infrared light, shiny reflective surfaces, or dark acoustic-absorbing fabrics placed under sensors may cause noisy distance readings or false state transitions. | High | Implement a rigorous 4-stage digital signal processing (DSP) pipeline on the ESP32 firmware: 5-sample Median Filter for spike elimination, Exponential Moving Average (EMA, $lpha=0.3$) smoothing, Schmitt Trigger hysteresis ($	heta_{	ext{hyst}} pprox 10	ext{ mm}$), and a hold debounce timer ($T_{	ext{debounce}} \ge 3000	ext{ ms}$). |
+| BR-2 | Technical (Storage) | Network Outages & Flash Buffer Overflow. Extended Wi-Fi outages in metal-dense lab environments could exceed microcontroller memory capacity, leading to telemetry dropouts. | High | Implement a file-backed circular ring buffer in ESP32 LittleFS flash memory capable of buffering up to 1,000 state transitions. Enforce a FIFO oldest-record drop policy with an explicit buffer overflow warning flag, automatically flushing and deduplicating records upon Wi-Fi restoration. |
+| BR-3 | Dependency (External AI) | Cloud LLM Latency, Quota Limits & API Changes. Reliance on external cloud LLM inference (Google Gemini) may introduce latency spikes (2–5 s), free-tier quota exhaustion, or unexpected API deprecation. | Medium | Enforce strict Pydantic JSON response schemas with a 5-second API timeout. If the LLM call times out or fails, gracefully fall back to the deterministic Discrepancy Rule Engine's pre-compiled Ukrainian text templates, ensuring zero system downtime. |
+| BR-4 | Security / Maintenance | Unauthorized BLE Tampering & In-Field Connection Drops. Unauthenticated users in physical proximity could attempt to modify baseline calibration parameters over BLE, or connection drops could interrupt write transactions. | Medium | Protect the BLE GATT calibration service with a required 6-digit passkey authorization before parameter writes are committed. Execute parameter commits atomically (`CalibCmdChar = 0x02`) with command acknowledgments, restricted to authorized maintenance staff in physical proximity. |
+| BR-5 | Financial / Supply Chain | Component Budget Constraints. Cost escalations or component shortages for specific laser Time-of-Flight sensors could exceed the academic $35 prototype budget. | Low | Design the firmware Hardware Abstraction Layer (HAL) to support pin-compatible sensor alternatives, allowing seamless switching between laser ToF (`VL53L0X`, `VL53L1X`) via I2C multiplexers (`TCA9548A`) and low-cost ultrasonic modules (`HC-SR04P`). |
+| BR-6 | Project / Schedule | Single-Developer Team Capacity Bottleneck. Developing all 5 architectural tiers (embedded C++, backend Python, database, web React SPA, mobile Kotlin) within a single-engineer team (Vadym Karban) across 2 academic semesters poses delivery risks. | High | Enforce strict modular separation between tiers via standardized REST/WebSocket contracts; structure development into clear 2-semester milestones (Semester 1: Core Web/API/Android MVP; Semester 2: BLE, Aggregates, LLM). |
+| BR-7 | Operational / Adoption | User Adoption & Mobile Check-in Non-Compliance. Students or technicians may forget to scan QR codes or confirm check-in/checkout transactions when placing or removing tools. | Medium | Provide clear physical shelf labeling, a streamlined 2-click mobile confirmation workflow, and automatic server-side detection of unbooked occupancy (`DISC_02`) to alert managers of unconfirmed placements without blocking workflows. |
+| BR-8 | Market / Institutional | Institutional Inertia & Resistance to Replacing Manual Logs. Academic labs may be slow to adopt new IoT hardware workflows over familiar paper clipboards. | Low | Provide zero-license open-source software, a modular retrofit kit that does not require replacing existing shelves, and demonstrate immediate measurable time savings during the initial pilot deployment. |
+
+---
+
+## 2. Vision of the Solution
+
+### 2.1. Vision Statement
+* For university laboratory managers, makerspace coordinators, and equipment crib supervisors  
+* Who struggle with equipment misplacement, unfulfilled checkouts, and labor-intensive manual inventory reconciliation across shared storage shelving  
+* The SmartRack System is an IoT-enabled smart storage compartment accounting platform  
+* That automatically tracks physical cell occupancy in real-time, validates reservation compliance, detects inventory anomalies, and provides AI-driven natural language explanations of human operational errors  
+* Unlike invasive and costly optical computer vision cameras, fragile mechanical weight scales, or passive RFID tag readers  
+* Our Product operates strictly on non-intrusive 1D scalar distance sensors adhering to Privacy-by-Design, pairs mobile BLE zero-calibration with QR-based checkouts, and leverages a Large Language Model to turn raw sensor state transitions into actionable, one-click operational resolutions for facility staff.
+
+### 2.2. Major Features
+To maintain architectural clarity, the system's capabilities are consolidated into 9 Core Major Features (MF-1 through MF-9) spanning the 5 architectural tiers, complemented by clearly defined deferred features for subsequent releases:
+
+``[Diagram omitted in plain-text export]``
+
+#### Core Release 1.0 Major Features:
+* MF-1: Privacy-Preserving 1D Distance Sensing & Edge Signal Conditioning. Continuous vertical clearance measurement (10–20 Hz) using laser Time-of-Flight (`VL53L0X`) or ultrasonic (`HC-SR04P`) sensors mounted inside compartment ceilings, routed through a `TCA9548A` I2C multiplexer. Edge data is cleansed via on-chip 4-stage DSP: Median-5 spike elimination, Exponential Moving Average smoothing ($lpha=0.3$), Schmitt Trigger hysteresis ($	heta_{	ext{hyst}} = 10	ext{ mm}$), and a 3-second hold debounce timer.
+* MF-2: Resilient Dual-Mode Telemetry & Offline Flash Storage. Dual-channel telemetry engine providing immediate HTTP POST streaming for active state transitions (`POST /api/v1/telemetry/stream`), backed by a circular ring buffer stored in ESP32 LittleFS flash memory holding up to 1,000 state transitions during Wi-Fi outages, automatically flushed via batch payloads (`POST /api/v1/telemetry/batch`) upon reconnection.
+* MF-3: Wireless In-Field BLE GATT Calibration. Native Bluetooth Low Energy GATT service (`0000A000-...`) enabling authorized technicians with an Android device to inspect live 10 Hz signal stability (including 25-point sample standard deviation $\sigma$), execute automated zero-baseline empty compartment calibration, configure per-cell sensitivity thresholds, and atomically commit parameters to flash memory protected by passkey authorization.
+* MF-4: Core Inventory Domain & Reservation Engine. Centralized relational management of multi-row, multi-column physical racks, individual compartment dimensions, item height profiles ($H_{	ext{exp}} \pm \Delta H$), and time-windowed reservation lifecycles, enforcing dimensional compatibility and preventing double-booking within the facility.
+* MF-5: Deterministic Discrepancy Rule Engine. Real-time verification matrix evaluating physical compartment sensor states against logical database reservations across 7 formal discrepancy rules:
+  * `DISC_01_CONFIRMED_EMPTY`: Fictitious/unfulfilled confirmation (user confirms placement in app, but cell remains physically empty after $30	ext{ s}$ grace period);
+  * `DISC_02_UNBOOKED_OCCUPANCY`: Unregistered placement (unoccupied cell physically occupied for $>60	ext{ s}$ without an active reservation or QR scan);
+  * `DISC_03_NEIGHBOR_SWAP`: Adjacent compartment swap (occupancy detected in neighbor cell $Y$ within $\pm 90	ext{ s}$ of booking or QR scan for cell $X$);
+  * `DISC_04_PREMATURE_REMOVAL`: Unauthorized/premature removal (item physically vacated during an active reservation without a checkout confirmation);
+  * `DISC_05_NO_SHOW`: Reservation no-show (cell remains unoccupied $>15	ext{ minutes}$ past reservation start);
+  * `DISC_06_DIMENSION_MISMATCH`: Item height mismatch (measured object height deviates from expected catalog height by more than permissible tolerance);
+  * `DISC_07_OVERSTAYED_RESERVATION`: Overstayed reservation (item remains physically present after reservation window expires).
+* MF-6: AI-Assisted Spatio-Temporal Anomaly Diagnostics. Automated assembly of structured spatio-temporal context snapshots (target cell status, neighbor states, recent QR scans, item dimensional profiles) dispatched to Google Gemini LLM with strict JSON schema enforcement (`response_schema`). Generates causal root-cause explanations in Ukrainian and machine-actionable fix recommendations (e.g., reassigning booking from `B2` to `B3`).
+* MF-7: Real-Time Operational Web Management Console. Interactive 2D matrix visualizer rendering shelf cell statuses with dynamic color coding and live millimeter distance indicators, backed by full-duplex WebSockets. Includes reservation booking cockpit, discrepancy management console with one-click resolution buttons, and printable QR label sheet generator.
+* MF-8: Mobile Field Shelf Interaction & Optical Scanning. Native Android application utilizing `CameraX` and `Google ML Kit` for instant QR code scanning (`smartrack://v1/rack/{rackId}/cell/{cellCode}?token={qrToken}`), guided item check-in and checkout confirmation workflows with real-time sensor feedback, and interactive BLE calibration wizard.
+* MF-9: Historical State Transition Archival & Utilization Analytics. Append-only relational logging of physical compartment state transitions (`EMPTY <-> OCCUPIED`), complemented by an automated background analytics service calculating hourly and daily occupancy rates, idle reservation ratios, and compartment turnover counts.
+
+#### Deferred Subsequent Release Features (Post-Release 1.0):
+* DF-1: Multi-Facility SaaS Tenant Isolation. Architectural expansion supporting multi-organization tenancy, discrete database schemas, and global cross-facility management.
+* DF-2: Pick-to-Light Visual Shelf Guidance. Integration of addressable RGB LED strips (`WS2812B`) along shelf edges, providing dynamic color cues (pulsing green for assigned slot, flashing red for misplaced attempt) to physically guide users during placement and retrieval.
+* DF-3: External Institutional Connectors. Webhook and REST connectors for university Learning Management Systems (LMS), Active Directory / LDAP authentication, and inventory management suites (Odoo, Canvas).
+* DF-4: Native iOS Field Application. Expanding mobile accessibility with a companion Swift / SwiftUI application for Apple devices.
+
+### 2.3. Assumptions and Dependencies
+#### Assumptions:
+1. Single-Item Compartment Alignment: Each storage compartment is intended to store one designated item at a time placed directly beneath the sensor cone; items are not stacked vertically on top of one another.
+2. Single-Facility Scope (Release 1.0): The initial release manages storage racks deployed within a single physical facility or makerspace environment under a common local network or cloud host.
+3. Lighting & Acoustic Norms: The storage shelving is deployed indoors away from direct continuous sunlight exposure and high-intensity acoustic noise sources that could degrade sensor measurements.
+
+#### Dependencies:
+1. ESP32 Hardware & I2C Bus: Operational `ESP32-WROOM-32` microcontroller paired with `TCA9548A` multiplexers and `VL53L0X` laser Time-of-Flight sensors.
+2. Google Gemini Free-Tier API: Access to Google Gemini API (`gemini-1.5-flash` or `gemini-2.5-flash`) for structured diagnostic inference.
+3. Android Device Capabilities: User smartphones running Android 10.0+ with functional rear camera autofocus and BLE 4.2+ support.
+4. Containerized Hosting Environment: Standard Docker Engine environment running PostgreSQL 16 and Python 3.11+ ASGI backend services.
+
+---
+
+## 3. Scope and Limitations
+
+### 3.1. Scope of Initial Release
+Release 1.0 delivers a fully functional, end-to-end hardware-software system covering all five architectural tiers. The initial implementation focuses on core system functionality, operational management, data processing, discrepancy detection, and user interaction.
+
+#### Core System Functionality:
+The initial release incorporates the following capabilities:
+* Embedded Sensing and Firmware: `ESP32`-based embedded firmware supporting 1D Time-of-Flight (ToF) sensing, I2C multiplexing, a four-stage Digital Signal Processing (DSP) pipeline, `LittleFS` ring buffering (up to 1,000 transitions), and HTTP-based streaming and batch transmission.
+* Bluetooth Low Energy (BLE) Calibration: A BLE GATT calibration server with passkey authorization, 25-point sample-based baseline zeroing, and persistent calibration parameter storage using Non-Volatile Storage (NVS).
+* Backend Infrastructure: A `FastAPI` backend containerized using Docker, exposing REST API and WebSocket endpoints for system communication and real-time updates.
+* Relational Database: `PostgreSQL 16` implementation supporting all 10 domain entities required for inventory management, sensor telemetry, reservations, event tracking, discrepancy management, and analytical reporting.
+* Discrepancy Detection and Verification: A dedicated Discrepancy Rule Engine implementing all seven formal verification rules (`DISC_01`–`DISC_07`), responsible for identifying inconsistencies between physical compartment states, sensor measurements, and reservation records.
+* AI-Assisted Diagnostics: Integration with the Google Gemini API to generate structured JSON diagnostic responses, including a fallback mechanism based on pre-compiled Ukrainian-language rule explanations when the external AI service is unavailable.
+* Web Administration Interface: A React Single-Page Application (SPA) featuring a two-dimensional interactive rack visualization, real-time WebSocket state updates, reservation management, and a discrepancy resolution interface.
+* Native Android Application: A mobile application incorporating `CameraX`-based QR scanning, guided item placement and removal workflows, and a BLE-based sensor calibration wizard.
+
+#### Supporting Operational Capabilities:
+To improve system reliability, usability, and operational efficiency, the initial release also includes:
+* Automated background aggregation services generating hourly and daily occupancy rates, idle reservation ratios, and compartment turnover metrics.
+* Printable QR code sheet generation directly through the web administration interface.
+* Sensor signal stability evaluation during BLE calibration, including sample standard deviation ($\sigma$) verification.
+* Client-side CSV export functionality for analytical reports and operational data.
+
+#### Deferred Development:
+The following capabilities are excluded from Release 1.0 and reserved for subsequent development stages:
+* DF-1: Multi-Facility SaaS Architecture. Implementation of multi-tenant infrastructure supporting organizational data isolation, cross-facility user partitioning, and centralized multi-facility role management.
+* DF-2: Pick-to-Light Visual Guidance. Integration of addressable RGB LED strips (`WS2812B`) along compartment edges to provide visual guidance during item placement and retrieval.
+* DF-3: External Institutional Integrations. Development of webhook and REST API connectors for university Learning Management Systems (LMS), Active Directory / LDAP authentication, and inventory management platforms such as Odoo and Canvas.
+* DF-4: Native iOS Application. Development of a dedicated application for Apple iOS devices using Swift and SwiftUI.
+
+#### Non-Functional and Governance Requirements:
+1. Localization: The system provides full Ukrainian-language localization across the web administration interface, Android mobile application, and AI diagnostic prompts and responses. This ensures consistent usability for Ukrainian university students, researchers, laboratory personnel, and facility administrators.
+2. Administration and Configuration: The web administration interface enables authorized laboratory managers to:
+   * Define physical rack configurations, including rows, columns, and compartment codes.
+   * Register and manage inventory items, including their vertical dimensions.
+   * Configure global discrepancy detection thresholds.
+   * Perform manual discrepancy resolution and authorized overrides.
+3. Data Protection and GDPR Compliance: The system follows Privacy-by-Design principles (GDPR Article 25) and Data Minimization requirements (Article 5(1)(c)). The physical sensing layer collects exclusively one-dimensional scalar distance measurements expressed in millimeters. No optical cameras, microphones, facial recognition systems, or biometric tracking mechanisms are implemented. User identities are pseudonymized through the `booked_by_label` field. Data transmitted to external cloud-based LLM services is restricted to anonymized spatial and temporal information, compartment identifiers, and dimensional measurements. Personally identifiable user information is excluded from external AI requests.
+4. Data Retention Policy: The system implements the following data retention periods:
+   * High-frequency raw sensor telemetry (`telemetry_readings`) is retained for 30 days, after which records are automatically purged.
+   * Compartment state transitions (`state_transitions`), placement events (`placement_events`), and analytical aggregates (`usage_aggregates`) are retained for one year to support historical utilization analysis and operational audits.
+
+#### Database Relational Schema:
+The relational database is organized around 10 core domain entities:
+1. `racks`: Stores physical rack metadata, location information, dimensions (rows $\times$ columns), and BLE MAC addresses.
+2. `cells`: Represents individual compartment configurations, including row and column indices, QR verification tokens, calibration parameters (`baseline_mm`, `threshold_delta_mm`, `hysteresis_mm`, `debounce_ms`), and current physical and logical states (`physical_state`, `logical_status`).
+3. `items`: Maintains the physical inventory catalog, including SKU, item name, category, nominal height ($H_{\text{exp}}$), and permissible dimensional tolerance ($\Delta H$).
+4. `bookings`: Stores time-based reservations associated with specific compartments and inventory items, including pseudonymized user identifiers (`booked_by_label`) and reservation lifecycle status.
+5. `placement_events`: Records user check-in and checkout confirmation transactions submitted through mobile or web interfaces, including associated sensor verification flags.
+6. `telemetry_readings`: Stores raw and filtered distance measurements received from embedded microcontrollers through streaming or batch-upload mechanisms.
+7. `state_transitions`: Maintains an append-only historical record of physical compartment state changes (`EMPTY <-> OCCUPIED`), including previous and new distance measurements, calculated object heights, and associated booking identifiers.
+8. `usage_aggregates`: Stores pre-calculated hourly and daily analytical metrics, including occupancy rates, idle reservation ratios, turnover counts, and average reservation durations.
+9. `discrepancies`: Maintains formal discrepancy records linked to compartments, reservations, verification rule codes (`DISC_01`–`DISC_07`), resolution statuses, and AI-generated diagnostic narratives.
+10. `calibration_logs`: Records sensor calibration operations, including previous and updated baseline values, signal stability measurements, noise standard deviations, and technician timestamps.
+
+### 3.2. Scope of Subsequent Releases
+Subsequent development stages will extend the initial system beyond its single-facility deployment configuration, introducing additional scalability, hardware integration, and institutional interoperability capabilities. The planned extensions include:
+* DF-1: Multi-Facility SaaS Architecture. Introduction of a multi-tenant architecture supporting isolated organizational environments, independent facility configurations, cross-facility user management, and centralized access control.
+* DF-2: Pick-to-Light Visual Guidance. Integration of addressable RGB LED strips (`WS2812B`) along compartment edges to provide visual indicators for item placement and retrieval, reducing operational errors and improving navigation within physical storage infrastructure.
+* DF-3: External Institutional Integrations. Implementation of standardized webhook and REST API interfaces for integration with university Learning Management Systems (LMS), Active Directory / LDAP authentication services, and inventory management platforms such as Odoo and Canvas.
+* DF-4: Native iOS Application. Development of a dedicated Apple iOS companion application using Swift and SwiftUI, providing functionality equivalent to the existing Android client.
+
+### 3.3. Limitations and Exclusions
+The system is designed around specific hardware capabilities, sensing constraints, and operational assumptions. The following limitations define the boundaries of the proposed implementation:
+1. One-Dimensional Scalar Measurement and Lack of Item Identification: The system measures only vertical clearance distances expressed in millimeters. It cannot independently identify an object's specific identity, brand, serial number, material, or color. Consequently, if an unauthorized object with a vertical dimension matching the expected item height ($H_{\text{exp}} \pm \Delta H$) is placed inside a reserved compartment, the system may interpret the placement as valid physical occupancy. Reliable item verification therefore depends on the combination of sensor measurements, QR code association, and human confirmation through the mobile or web interface.
+2. Minimum Detectable Object Height: The minimum physical detection threshold ($\theta_{\Delta}$) is configured at $25\text{ mm}$ above the calibrated empty-compartment baseline. Objects with vertical dimensions below this threshold, such as individual cables, paper notebooks, or thin PCB boards, may not generate a sufficiently significant measurement change to be registered as occupied.
+3. Sensor Field of View and Detection Dead Zones: Laser Time-of-Flight sensors have an approximate optical field of view of 25°, while ultrasonic alternatives typically operate within an approximately 15° field of view. Objects positioned in distant compartment corners or along outer edges outside the effective sensing cone may remain undetected. For reliable operation, items must be positioned centrally beneath the sensor aperture.
+4. Dimensional Mismatch Evaluation: Verification rule `DISC_06_DIMENSION_MISMATCH` evaluates the measured object height against the corresponding inventory item's expected dimensions and permissible tolerance ($H_{\text{exp}} \pm \Delta H$). For predefined inventory items, the typical permissible deviation is $\pm 15\text{ mm}$. For generic or unprofiled items without individually configured dimensional tolerances, a default tolerance of $\pm 50\text{ mm}$ is applied.
+5. Single-Facility Deployment Boundary: Release 1.0 is designed to operate within a single laboratory deployment environment. It does not include distributed multi-facility management, organizational tenant isolation, or cross-facility resource synchronization. These capabilities are reserved for subsequent development stages.
+6. Advisory Nature of AI-Generated Recommendations: AI-generated diagnostic narratives and proposed corrective actions are advisory rather than authoritative. The system maintains a human-in-the-loop governance model: automated reservation reassignment, discrepancy closure, and other operationally significant actions require explicit confirmation from an authorized administrator.
+7. Exclusion of Video and Biometric Surveillance: The system does not implement optical cameras, facial recognition, video recording, voice recording, or biometric tracking. Physical monitoring is performed exclusively through non-imaging distance sensors, ensuring that the system does not require visual or biometric identification of users.
+8. Exclusion of Hazardous and Medical Asset Applications: The prototype is intended for educational, research laboratory, and general commercial inventory management environments. It is not certified for industrial explosion-proof applications (ATEX), radioactive material containment, or regulated clinical and pharmaceutical custody operations. Such applications require additional hardware certification, specialized safety mechanisms, and regulatory compliance procedures.
+
+---
+
+## 4. Business Context
+
+### 4.1. Stakeholder Profiles
+The system interacts with four primary stakeholder groups across academic, engineering, and managerial roles:
+
+#### Table 4 – Stakeholder Profiles
+| Stakeholder | Major Value | Attitudes | Major Interests | Constraints |
+| :--- | :--- | :--- | :--- | :--- |
+| Academic Supervisors & Evaluators (NURE) | Rigorous evaluation of full-stack IoT systems engineering, clean software architecture, and practical integration across 5 tiers. | Analytical, demanding; focused on practical verification, architectural clarity, and adherence to requirements. | Reliable data pipeline from hardware to web, functional BLE calibration, robust zero-budget LLM integration, and on-time completion across 2 semesters. | Strict university examination schedule; zero software licensing budget (exclusive reliance on open-source frameworks and free-tier APIs). |
+| Makerspace & Laboratory Managers | Significant reduction in inventory loss, automated detection of misplaced tools, and centralized visibility into shelf space utilization. | Highly enthusiastic about automation; skeptical of complex manual configurations; intolerant of false alarms. | Real-time 2D visualizer, rapid discrepancy identification, plain-language AI diagnostic explanations in Ukrainian, and one-click error correction. | Low administrative maintenance overhead; fast initial rack setup; cannot require ongoing manual database scripting. |
+| Lab Members & Students (End Users) | Frictionless, transparent borrowing and returning of tools; elimination of physical clipboard paperwork; Privacy-by-Design assurance. | Value convenience and speed; highly resistant to invasive video surveillance or cumbersome multi-step checkouts. | Rapid smartphone QR scanning, instant feedback on correct placement, and prompt guidance when an error occurs. | Smartphone application must run smoothly on standard mid-range Android devices with minimal battery consumption. |
+| System Administrators & DevOps | Clean containerized deployment, structured REST/WebSocket APIs, relational data integrity, and low network bandwidth footprint. | Security-minded; prioritize operational stability, maintainability, and clean documentation. | Dockerized PostgreSQL deployment, structured audit transition logs, OpenAPI schemas, and resilient offline batch sync. | Server infrastructure must run reliably on modest single-node local servers or affordable cloud virtual instances. |
+
+### 4.2. Project Priorities
+Project constraints, quality metrics, and delivery goals are balanced using the Karl E. Wiegers Project Priorities Matrix:
+
+#### Table 5 – Project Priorities (Wiegers Matrix)
+| Dimension | Driver (State Objective) | Constraint (State Limits) | Degree of Freedom (State Allowable Range) |
+| :--- | :--- | :--- | :--- |
+| Schedule | Complete all milestones across Semester 1 and Semester 2, culminating in the final project defense. | Hard academic deadline; final semester evaluation dates are strictly non-negotiable. | Internal task completion dates between intermediate sprints may flex by $\pm 1$ week. |
+| Features | Full end-to-end integration across all 5 architectural tiers (MF-1 through MF-9) in Release 1.0. | Delivery of 100% of core Must-Have capabilities (ESP32 sensing, FastAPI backend, PostgreSQL, React SPA, Android app, Gemini LLM) is strictly mandatory. | Non-core visual flourishes in the web frontend or mobile UI may be simplified; secondary features (heatmaps, custom CSV exports) have up to 20% flexibility; enterprise extensions (DF-1..DF-4) deferred. |
+| Quality | Uninterrupted telemetry streaming, zero data loss in offline mode, and deterministic Discrepancy Rule Engine execution. | Minimum 99.0% availability during lab hours; zero unhandled server crashes (global exception handlers); zero lost events during Wi-Fi disconnect/reconnect tests (up to 1,000 buffered events); MTBF $\ge 500	ext{ hours}$. | Minor layout/UI styling discrepancies across edge-case browser resolutions are permissible during initial release. |
+| Staff | Single student systems engineer: Vadym Karban (Lead Developer). | Team capacity constrained to 1 student engineer dedicating 15–20 hours/week throughout the academic curriculum. | Task allocation between embedded C++, backend Python, frontend React, and Android Kotlin can be dynamically adjusted based on sprint velocity. |
+| Cost | Deliver a fully functional end-to-end IoT system without incurring recurring infrastructure costs. | Maximum operational budget: $0.00 USD for software services (exclusive use of open-source software and Free-Tier LLM APIs). Total hardware prototype budget capped at $35.00 USD. | Prototype hardware Bill of Materials (BOM): ESP32-WROOM-32 (~$5.00), TCA9548A MUX (~$2.00), 4x VL53L0X ToF sensors (~$14.00), custom chassis/cabling (~$8.00), power supply (~$3.00) = Total ~$32.00 USD. |
+
+### 4.3. Operating Environment
+SmartRack operates across a distributed, heterogeneous technological environment encompassing physical microcontrollers, local server infrastructure, desktop browsers, mobile devices, and cloud AI services:
+
+``[Diagram omitted in plain-text export]``
+
+#### Detailed Environmental & Technical Stack Specifications:
+1. IoT Hardware Environment (Physical Shelf):
+   * Microcontroller: `ESP32-WROOM-32` (Xtensa Dual-Core 32-bit LX6 running at 240 MHz, 520 KB SRAM, 4 MB Flash memory partitioned for LittleFS file-backed ring buffering).
+   * Sensing Array: 4 to 6 laser Time-of-Flight sensors (`VL53L0X`, I2C address `0x29`, 940 nm VCSEL emitter) routed via `TCA9548A` multiplexer, or 3.3V-compatible `HC-SR04P` ultrasonic modules.
+   * Firmware Stack: C++ (PlatformIO / Arduino Core), LittleFS flash storage library, `Adafruit_VL53L0X`, `NimBLE-Arduino`, `ArduinoJson`.
+   * Networking: 2.4 GHz 802.11 b/g/n Wi-Fi with WPA2-PSK security; BLE 4.2/5.0 GATT server profile.
+   * Power Delivery: 5V DC via micro-USB or dedicated 5V/2A power rail.
+2. Server & Database Infrastructure:
+   * Host: Local workstation, laboratory server, or cloud VM running Linux (Ubuntu 22.04 LTS / Debian 12) or Windows 11 with Docker Engine.
+   * Backend Runtime: Python 3.11+ executing FastAPI under Uvicorn ASGI server with SQLAlchemy 2.0 ORM and Pydantic v2 data models.
+   * Database: PostgreSQL 16 container with persistent volumes, foreign key indexing, and structured JSONB columns for context snapshots.
+   * Network Ports: Port 8000 for HTTPS REST API and WSS WebSocket gateway.
+3. Web Client Runtime:
+   * Client Hardware: Standard desktop or laptop workstation with minimum $1366 	imes 768$ display resolution.
+   * Browsers: Modern standards-compliant web browsers (Google Chrome 110+, Mozilla Firefox 110+, Apple Safari 16+, Microsoft Edge).
+   * Stack: Single Page Application (SPA) built with React 18, TypeScript 5, Vite, Tailwind CSS, Recharts, and Lucide Icons.
+4. Mobile Field Runtime:
+   * Hardware: Android smartphones running Android 10.0 (API 29) or higher, equipped with minimum 3 GB RAM, autofocus camera, and Bluetooth 4.2+ Low Energy.
+   * Stack: Native Kotlin 1.9+, Jetpack Compose UI, CameraX optical capture, Google ML Kit Barcode Scanning, and Android BLE BluetoothGatt client.
+5. External Cloud AI Environment:
+   * Provider: Google Gemini API (`gemini-1.5-flash` or `gemini-2.5-flash`) via secure outbound HTTPS REST requests.
+   * Payload Format: JSON structured output enforced via Pydantic model response schemas.
+   * Resilience: Fallback mechanism with 5-second timeout handling and graceful degradation to pre-compiled Ukrainian rule engine templates if the external service is unreachable.
+
+#### Numeric Quality Targets:
+* System Availability: $\ge 99.0\%$ uptime during laboratory operating hours (08:00–22:00 local time).
+* System Reliability: Mean Time Between Failures (MTBF) $\ge 500	ext{ hours}$; automated microcontroller reconnection and ring-buffer flush upon Wi-Fi recovery.
+* Data Integrity: Zero corrupted telemetry records; LittleFS ring-buffer with CRC32 integrity validation; ACID transactional guarantees on all database state changes; idempotency on batch telemetry ingestion.
+* Live Update Latency: $\le 1.5	ext{ seconds}$ from the moment the server ingests a state transition or telemetry packet to client DOM render via WebSockets.
+* Alert Latency: $\le 5.0	ext{ seconds}$ from discrepancy rule validation completion to web management alert dispatch.
+
+#### Security Architecture & Gap Mitigations:
+* ESP32 Telemetry Authentication: Microcontroller HTTP requests (`/api/v1/telemetry/stream` and `/api/v1/telemetry/batch`) are authenticated via a shared secret API token (`X-Device-Token`) passed in HTTP headers, restricted to the internal lab Wi-Fi subnet.
+* BLE Calibration Authorization: The BLE GATT calibration service enforces a 6-digit passkey authorization before parameter writes are committed to NVS (`CalibConfigChar`), preventing unauthorized adjacent tampering and restricting maintenance to authorized staff in physical proximity.
+* GDPR Data Minimization: Strict compliance with GDPR principles (Art. 5(1)(c) Data Minimization, Art. 25 Data Protection by Design): zero optical cameras, zero biometrics, 1D scalar distance telemetry, pseudonymized user labels (`booked_by_label`), and strictly anonymized LLM context payloads (0 PII sent to cloud).
+
+---
+
+## 5. Architectural & State Cross-Reference (Addendum)
+
+To eliminate specification ambiguity across subsystems, the table below establishes the authoritative cross-reference between Finite State Machine (FSM) internal states, physical sensor states, logical reservation statuses, discrepancy rule codes, and user interface color indicators:
+
+#### Table 6 – Unified State and Discrepancy Cross-Reference
+| FSM Internal State | Physical Sensor State | Logical Database Status | Trigger Condition / Discrepancy Code | UI Color Indicator |
+| :--- | :--- | :--- | :--- | :--- |
+| `FREE_EMPTY` | `EMPTY` | `FREE` | Baseline idle state; no active booking, compartment unoccupied. | 🟢 Green (Available) |
+| `RESERVED_EMPTY` | `EMPTY` | `RESERVED_AWAITING` | Active booking created; awaiting user check-in and placement. | 🔵 Blue (Reserved Awaiting) |
+| `OCCUPIED_VERIFIED` | `OCCUPIED` | `CONFIRMED_OCCUPIED` | Object physically placed and confirmed via mobile QR scan. | 🟣 Purple (Verified Occupied) |
+| `OCCUPIED_UNCONFIRMED` | `OCCUPIED` | `RESERVED_AWAITING` | Object placed into reserved cell, awaiting mobile confirmation. | 🟡 Yellow (Awaiting Confirmation) |
+| `ANOMALY_UNEXPECTED_ITEM` | `OCCUPIED` | `FREE` | Object placed in unbooked cell for $>60	ext{ s}$ (`DISC_02_UNBOOKED_OCCUPANCY`). | 🔴 Red (Alert: Unregistered Item) |
+| `ANOMALY_MISSING_ITEM` | `EMPTY` | `CONFIRMED_OCCUPIED` | Confirmed in app, but cell empty after $30	ext{ s}$ (`DISC_01_CONFIRMED_EMPTY`). | 🔴 Red (Alert: Fictitious Check-in) |
+| `ANOMALY_PREMATURE_REMOVAL` | `OCCUPIED -> EMPTY` | `CONFIRMED_OCCUPIED` | Object removed before booking expired without checkout (`DISC_04_PREMATURE_REMOVAL`). | 🔴 Red (Alert: Unauthorized Removal) |
+| `ANOMALY_NEIGHBOR_SWAP` | `EMPTY / OCCUPIED` | `RESERVED / FREE` | Object placed in adjacent cell within $\pm 90	ext{ s}$ of QR scan (`DISC_03_NEIGHBOR_SWAP`). | 🔴 Red (Alert: Adjacent Swap) |
+| `ANOMALY_DIMENSION_MISMATCH`| `OCCUPIED` | `CONFIRMED_OCCUPIED` | Measured height differs from catalog height $> \Delta H$ (`DISC_06_DIMENSION_MISMATCH`). | 🔴 Red (Alert: Dimension Mismatch) |
+| `ANOMALY_OVERSTAY` | `OCCUPIED` | `RESERVED_EXPIRED` | Object remains in cell after reservation expiration (`DISC_07_OVERSTAYED_RESERVATION`). | 🔴 Red (Alert: Overstayed) |
+| `CALIBRATING_OFFLINE` | `CALIBRATING` | `SYSTEM_LOCKED` | Maintenance technician actively performing BLE zero-baseline calibration. | ⚪ Gray (Maintenance / Offline) |
+

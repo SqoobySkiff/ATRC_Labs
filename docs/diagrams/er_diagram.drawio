@@ -1,0 +1,464 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="Electron" agent="Mozilla/5.0 SmartRack-Generator" version="24.7.17" type="device">
+  <diagram name="ER-діаграма даних SmartRack" id="smartrack_er_diagram">
+    <mxGraphModel dx="1265" dy="1045" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1265" pageHeight="1045" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t_system_settings" value="system_settings (Налаштування)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#3B6EA5;fontColor=#FFFFFF;strokeColor=#3B6EA5;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="275" height="116" as="geometry" />
+        </mxCell>
+        <mxCell id="r_system_settings_key" value="PK  key" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_system_settings">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_system_settings_updated_by_id" value="FK  updated_by_id ?" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_system_settings">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_system_settings_value_json" value="    value_json" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_system_settings">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_system_settings_category" value="    category" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_system_settings">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_audit_logs" value="audit_logs (Журнал аудиту)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#3B6EA5;fontColor=#FFFFFF;strokeColor=#3B6EA5;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="185" width="275" height="116" as="geometry" />
+        </mxCell>
+        <mxCell id="r_audit_logs_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_audit_logs">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_audit_logs_actor_user_id" value="FK  actor_user_id ?" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_audit_logs">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_audit_logs_action_type" value="    action_type" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_audit_logs">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_audit_logs_target_entity" value="    target_entity" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_audit_logs">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_racks" value="racks (Стелаж)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#2D7D46;fontColor=#FFFFFF;strokeColor=#2D7D46;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="335" width="275" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="r_racks_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_racks">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_racks_code" value="UK  code" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_racks">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_racks_name" value="    name" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_racks">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_racks_rows_count" value="    rows_count" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_racks">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_racks_cols_count" value="    cols_count" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_racks">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_racks_ble_mac_address" value="UK  ble_mac_address" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_racks">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_items" value="items (Предмет каталогу)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#2D7D46;fontColor=#FFFFFF;strokeColor=#2D7D46;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="535" width="275" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="r_items_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_items">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_items_sku" value="UK  sku" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_items">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_items_name_uk" value="    name_uk" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_items">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_items_name_en" value="    name_en" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_items">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_items_expected_height_mm" value="    expected_height_mm" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_items">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_items_height_tolerance_mm" value="    height_tolerance_mm" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_items">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_users" value="users (Користувач)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#3B6EA5;fontColor=#FFFFFF;strokeColor=#3B6EA5;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="495" y="40" width="275" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="r_users_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_users">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_users_email" value="UK  email" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_users">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_users_public_label" value="UK  public_label" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_users">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_users_role" value="    role" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_users">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_users_preferred_locale" value="    preferred_locale" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_users">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_users_unit_system" value="    unit_system" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_users">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_cells" value="cells (Комірка)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#2D7D46;fontColor=#FFFFFF;strokeColor=#2D7D46;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="495" y="250" width="275" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="r_cells_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_cells">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_cells_rack_id" value="FK  rack_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_cells">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_cells_cell_code" value="UK  cell_code" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_cells">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_cells_qr_token" value="UK  qr_token" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_cells">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_cells_baseline_mm" value="    baseline_mm" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_cells">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_cells_physical_state" value="    physical_state" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_cells">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_cells_logical_status" value="    logical_status" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_cells">
+          <mxGeometry y="160" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_bookings" value="bookings (Бронювання)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#7B4FA8;fontColor=#FFFFFF;strokeColor=#7B4FA8;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="495" y="485" width="275" height="204" as="geometry" />
+        </mxCell>
+        <mxCell id="r_bookings_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_bookings">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_bookings_cell_id" value="FK  cell_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_bookings">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_bookings_item_id" value="FK  item_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_bookings">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_bookings_user_id" value="FK  user_id ?" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_bookings">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_bookings_booked_by_label" value="    booked_by_label" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_bookings">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_bookings_start_time" value="    start_time" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_bookings">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_bookings_end_time" value="    end_time" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_bookings">
+          <mxGeometry y="160" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_bookings_status" value="    status" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_bookings">
+          <mxGeometry y="182" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_placement_events" value="placement_events (Підтвердження)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#7B4FA8;fontColor=#FFFFFF;strokeColor=#7B4FA8;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="495" y="745" width="275" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="r_placement_events_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_placement_events">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_placement_events_booking_id" value="FK  booking_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_placement_events">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_placement_events_cell_id" value="FK  cell_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_placement_events">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_placement_events_actor_user_id" value="FK  actor_user_id ?" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_placement_events">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_placement_events_event_type" value="    event_type" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_placement_events">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_placement_events_sensor_verified" value="    sensor_verified" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_placement_events">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_calibration_logs" value="calibration_logs (Калібрування)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#2D7D7D;fontColor=#FFFFFF;strokeColor=#2D7D7D;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="950" y="40" width="275" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="r_calibration_logs_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_calibration_logs">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_calibration_logs_cell_id" value="FK  cell_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_calibration_logs">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_calibration_logs_performed_by_id" value="FK  performed_by_id ?" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_calibration_logs">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_calibration_logs_prev_baseline_mm" value="    prev_baseline_mm" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_calibration_logs">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_calibration_logs_new_baseline_mm" value="    new_baseline_mm" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_calibration_logs">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_calibration_logs_sample_sigma_mm" value="    sample_sigma_mm ?" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_calibration_logs">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_telemetry_readings" value="telemetry_readings (Виміри)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#2D7D7D;fontColor=#FFFFFF;strokeColor=#2D7D7D;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="950" y="235" width="275" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="r_telemetry_readings_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_telemetry_readings">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_telemetry_readings_cell_id" value="FU  cell_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_telemetry_readings">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_telemetry_readings_ingestion_mode" value="    ingestion_mode" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_telemetry_readings">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_telemetry_readings_distance_mm" value="    distance_mm" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_telemetry_readings">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_telemetry_readings_is_present" value="    is_present" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_telemetry_readings">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_telemetry_readings_recorded_at" value="UK  recorded_at" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_telemetry_readings">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_state_transitions" value="state_transitions (Переходи)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#2D7D7D;fontColor=#FFFFFF;strokeColor=#2D7D7D;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="950" y="430" width="275" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="r_state_transitions_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_state_transitions">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_state_transitions_cell_id" value="FU  cell_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_state_transitions">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_state_transitions_matched_booking_id" value="FK  matched_booking_id ?" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_state_transitions">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_state_transitions_from_state" value="    from_state" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_state_transitions">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_state_transitions_to_state" value="UK  to_state" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_state_transitions">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_state_transitions_occurred_at" value="UK  occurred_at" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_state_transitions">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_usage_aggregates" value="usage_aggregates (Агрегати)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#9E3B3B;fontColor=#FFFFFF;strokeColor=#9E3B3B;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="950" y="625" width="275" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="r_usage_aggregates_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_usage_aggregates">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_usage_aggregates_cell_id" value="FU  cell_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_usage_aggregates">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_usage_aggregates_period_date" value="UK  period_date" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_usage_aggregates">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_usage_aggregates_period_hour" value="UK  period_hour ?" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_usage_aggregates">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_usage_aggregates_occupancy_rate_pct" value="    occupancy_rate_pct" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_usage_aggregates">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_usage_aggregates_turnover_count" value="    turnover_count" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_usage_aggregates">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="t_discrepancies" value="discrepancies (Розбіжності)" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=28;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#9E3B3B;fontColor=#FFFFFF;strokeColor=#9E3B3B;swimlaneFillColor=#FFFFFF;fontSize=12;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="950" y="820" width="275" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="r_discrepancies_id" value="PK  id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontStyle=1;fontColor=#000000;" vertex="1" parent="t_discrepancies">
+          <mxGeometry y="28" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_discrepancies_cell_id" value="FK  cell_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_discrepancies">
+          <mxGeometry y="50" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_discrepancies_booking_id" value="FK  booking_id ?" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_discrepancies">
+          <mxGeometry y="72" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_discrepancies_resolved_by_id" value="FK  resolved_by_id ?" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#555555;" vertex="1" parent="t_discrepancies">
+          <mxGeometry y="94" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_discrepancies_rule_code" value="    rule_code" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_discrepancies">
+          <mxGeometry y="116" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_discrepancies_severity" value="    severity" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_discrepancies">
+          <mxGeometry y="138" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="r_discrepancies_status" value="    status" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=6;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=11;fontColor=#000000;" vertex="1" parent="t_discrepancies">
+          <mxGeometry y="160" width="275" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="er_17" value="оновлює" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=1.0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERzeroToOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_system_settings_updated_by_id" target="r_users_id">
+          <mxGeometry relative="1" as="geometry" x="-0.35" y="-9">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="370" y="101" />
+              <mxPoint x="370" y="79" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_18" value="ініціює" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=1.0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERzeroToOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_audit_logs_actor_user_id" target="r_users_id">
+          <mxGeometry relative="1" as="geometry" x="-0.42" y="10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="390" y="246" />
+              <mxPoint x="390" y="79" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_01" value="містить" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERmandOne;startArrow=ERoneToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_cells_rack_id" target="r_racks_id">
+          <mxGeometry relative="1" as="geometry" x="0.45" y="-10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="370" y="311" />
+              <mxPoint x="370" y="374" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_03" value="призначається" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERmandOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_bookings_item_id" target="r_items_id">
+          <mxGeometry relative="1" as="geometry" x="0.42" y="-10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="370" y="568" />
+              <mxPoint x="370" y="574" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_02" value="резервує" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERmandOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_bookings_cell_id" target="r_cells_id">
+          <mxGeometry relative="1" as="geometry" x="-0.05" y="-18">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="462" y="546" />
+              <mxPoint x="462" y="289" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_04" value="створює" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERzeroToOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_bookings_user_id" target="r_users_id">
+          <mxGeometry relative="1" as="geometry" x="-0.55" y="-10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="438" y="590" />
+              <mxPoint x="438" y="79" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_05" value="підтверджує" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERmandOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_placement_events_booking_id" target="r_bookings_id">
+          <mxGeometry relative="1" as="geometry" x="-0.10" y="0">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="468" y="806" />
+              <mxPoint x="468" y="524" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_06" value="" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERmandOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;" edge="1" parent="1" source="r_placement_events_cell_id" target="r_cells_id">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="450" y="828" />
+              <mxPoint x="450" y="289" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_07" value="" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERzeroToOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;" edge="1" parent="1" source="r_placement_events_actor_user_id" target="r_users_id">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="422" y="850" />
+              <mxPoint x="422" y="79" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_09" value="виконує" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERzeroToOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_calibration_logs_performed_by_id" target="r_users_id">
+          <mxGeometry relative="1" as="geometry" x="0.15" y="-10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="865" y="123" />
+              <mxPoint x="865" y="79" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_08" value="калібрується" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERmandOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_calibration_logs_cell_id" target="r_cells_id">
+          <mxGeometry relative="1" as="geometry" x="-0.55" y="-10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="895" y="101" />
+              <mxPoint x="895" y="289" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_10" value="генерує" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERmandOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_telemetry_readings_cell_id" target="r_cells_id">
+          <mxGeometry relative="1" as="geometry" x="-0.45" y="-10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="875" y="296" />
+              <mxPoint x="875" y="289" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_11" value="архівує" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERmandOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_state_transitions_cell_id" target="r_cells_id">
+          <mxGeometry relative="1" as="geometry" x="-0.55" y="-10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="855" y="491" />
+              <mxPoint x="855" y="289" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_12" value="зіставляє" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERzeroToOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_state_transitions_matched_booking_id" target="r_bookings_id">
+          <mxGeometry relative="1" as="geometry" x="-0.42" y="10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="835" y="513" />
+              <mxPoint x="835" y="524" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_13" value="агрегує" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERmandOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_usage_aggregates_cell_id" target="r_cells_id">
+          <mxGeometry relative="1" as="geometry" x="-0.65" y="-10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="880" y="686" />
+              <mxPoint x="880" y="289" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_14" value="виявляє" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERmandOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_discrepancies_cell_id" target="r_cells_id">
+          <mxGeometry relative="1" as="geometry" x="-0.72" y="-10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="902" y="881" />
+              <mxPoint x="902" y="289" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_15" value="пов'язано" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERzeroToOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;labelBackgroundColor=#FFFFFF;fontSize=10;fontColor=#222222;fontFamily=Helvetica;" edge="1" parent="1" source="r_discrepancies_booking_id" target="r_bookings_id">
+          <mxGeometry relative="1" as="geometry" x="-0.58" y="10">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="815" y="903" />
+              <mxPoint x="815" y="524" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="er_16" value="" style="html=1;endFill=0;startFill=0;edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;endArrow=ERzeroToOne;startArrow=ERzeroToMany;strokeColor=#666666;strokeWidth=1.2;" edge="1" parent="1" source="r_discrepancies_resolved_by_id" target="r_users_id">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="924" y="925" />
+              <mxPoint x="924" y="79" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legend_box" value="Легенда доменів та позначень" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=24;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#F3F4F6;fontColor=#111827;strokeColor=#9CA3AF;swimlaneFillColor=#FFFFFF;fontSize=11;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="755" width="320" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_item_0" value="■  Користувачі, налаштування та аудит" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=10;fontColor=#3B6EA5;fontStyle=1;" vertex="1" parent="legend_box">
+          <mxGeometry y="24" width="320" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_item_1" value="■  Стелажі, комірки та каталог предметів" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=10;fontColor=#2D7D46;fontStyle=1;" vertex="1" parent="legend_box">
+          <mxGeometry y="44" width="320" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_item_2" value="■  Бронювання та підтвердження розміщень" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=10;fontColor=#7B4FA8;fontStyle=1;" vertex="1" parent="legend_box">
+          <mxGeometry y="64" width="320" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_item_3" value="■  Телеметрія, переходи та калібрування" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=10;fontColor=#2D7D7D;fontStyle=1;" vertex="1" parent="legend_box">
+          <mxGeometry y="84" width="320" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_item_4" value="■  Аналітика використання та розбіжності" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=10;fontColor=#9E3B3B;fontStyle=1;" vertex="1" parent="legend_box">
+          <mxGeometry y="104" width="320" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_note" value="PK — первинний ключ | FK — зовнішній&lt;br/&gt;UK / FU — унікальний | ? — допускає NULL" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;whiteSpace=wrap;html=1;fontFamily=Courier New;fontSize=9;fontColor=#374151;" vertex="1" parent="legend_box">
+          <mxGeometry y="124" width="320" height="34" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

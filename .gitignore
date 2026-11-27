@@ -1,0 +1,61 @@
+# Python & Backend
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# IoT Firmware (PlatformIO / Arduino / ESP32)
+firmware/.pio/
+firmware/.vscode/
+*.bin
+*.elf
+*.map
+
+# Web Frontend (Node / Vite / React)
+web/node_modules/
+web/dist/
+web/.vite/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Mobile (Android / Kotlin / Gradle)
+mobile/.gradle/
+mobile/build/
+mobile/app/build/
+mobile/local.properties
+*.apk
+*.aab
+*.iml
+
+# Local Databases & Binary Artifacts
+*.db
+*.sqlite3
+*.exe
+*.dll
+*.jar
+*.png
+*.jpg
+*.jpeg
+*.pdf
+*.docx
+*.zip
+*.tar.gz
+
+# OS & IDE Metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

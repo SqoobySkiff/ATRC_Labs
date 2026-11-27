@@ -1,0 +1,1207 @@
+МІНІСТЕРСТВО ОСВІТИ І НАУКИ УКРАЇНИ
+ХАРКІВСЬКИЙ НАЦІОНАЛЬНИЙ УНІВЕРСИТЕТ РАДІОЕЛЕКТРОНІКИ
+Кафедра ПІ
+
+Звіт з лабораторної роботи №2
+з дисципліни «Аналіз та рефакторинг коду програмного забезпечення»
+
+Виконав: ст. гр. ПЗПІ-24-2 Карбань В. В.
+Перевірив: Асист. Каф. ПІ Дашенков Д. С.
+Харків 2026
+================================================================================
+
+
+2 РОЗРОБКА БАЗИ ДАНИХ ДЛЯ СЕРВЕРНОЇ ЧАСТИНИ ПРОГРАМНОЇ СИСТЕМИ ТА ПРИКЛАДНОГО ПРОГРАМНОГО ІНТЕРФЕЙСУ (API)
+--------------------------------------------------------------------------------
+
+2.1 Мета роботи
+Метою лабораторної роботи №2 є проєктування та програмна реалізація реляційної бази даних, рівня об'єктно-реляційного відображення (ORM), а також прикладного програмного інтерфейсу (REST API та WebSocket) для серверної частини «Програмної системи обліку зайнятості комірок за даними датчиків відстані» (SmartRack), забезпечуючи відповідність архітектурним рішенням документа Vision & Scope, вимогам інтернаціоналізації, захисту персональних даних та високій якості програмного коду.
+
+2.2 Хід виконання роботи
+
+2.2.1 Розроблення будови програмної системи
+У межах проєктування обрано чотирирівневу модульну архітектуру серверної частини на базі мови програмування Python 3.11, асинхронного вебфреймворку FastAPI, бібліотеки SQLAlchemy 2.0, системи міграцій Alembic та реляційної СКБД PostgreSQL 16 у контейнері Docker. Такий технологічний стек відповідає розділу 4.3 документа Vision & Scope і забезпечує чітке розмежування відповідальності між презентаційним шаром API, шаром прикладних сервісів, репозиторіями доступу до даних та транзакційним сховищем (рис. 2.1).
+[Рисунок 2.1 — Будова програмної системи SmartRack (component_architecture.png)]
+Взаємодія між підсистемами організована через стандартизовані інтерфейси:
+  — апаратний рівень (мікроконтролер ESP32 із датчиками відстані) передає потокові та пакетні телеметричні виміри за протоколом HTTP POST із автентифікацією через заголовок X-Device-Token;
+  — мобільний клієнт на платформі Android взаємодіє з сервером через REST API для пошуку комірок за QR-кодом, підтвердження розміщення або вилучення предметів і синхронізації параметрів BLE-калібрування;
+  — вебклієнт отримує повну двовимірну схему стелажа, керує каталогом предметів та бронюваннями, а також підписується на живі оновлення через повнодуплексний канал WebSocket;
+  — проміжний шар серверної частини забезпечує перевірку токенів доступу JWT, локалізацію повідомлень українською й англійською мовами, перетворення одиниць вимірювання, формутування локального й універсального часу та глобальне перехоплення винятків.
+
+2.2.2 Модель прецедентів серверної частини системи
+Для формалізації функціональних меж серверної підсистеми та ролей взаємодіючих акторів побудовано UML-діаграму прецедентів (рис. 2.2). Виділено п'ять основних акторів: Користувач (студент або лаборант), Менеджер лабораторії, Інженер обслуговування, Адміністратор системи та апаратний IoT-контролер стелажа ESP32.
+[Рисунок 2.2 — UML-діаграма прецедентів серверної частини системи SmartRack (uml_use_case_server.png)]
+Усі захищені прецеденти серверної частини використовують спільний базовий сценарій валідації токенів доступу (відношення включення «include» до прецеденту UC-10), а прийом потокової телеметрії від мікроконтролера ESP32 за потреби розширюється миттєвим сповіщенням підписаних клієнтів через WebSocket (відношення розширення «extend» для прецеденту UC-11).
+
+2.2.3 Інфологічне моделювання та ER-діаграма даних
+Концептуальне моделювання предметної області виконано на основі десяти базових сутностей, визначених у документі Vision & Scope (racks, cells, items, bookings, placement_events, telemetry_readings, state_transitions, usage_aggregates, discrepancies, calibration_logs), та доповнено трьома інфраструктурними сутностями (users, system_settings, audit_logs) для підтримки рольової моделі доступу, інтернаціоналізованих користувацьких налаштувань, глобальної конфігурації та журналу аудиту безпеки й GDPR. Концептуальну ER-діаграму даних, розроблену в середовищі Draw.io (файл docs/diagrams/er_diagram.drawio), наведено на рисунку 2.3.
+[Рисунок 2.3 — Концептуальна ER-діаграма даних системи SmartRack (er_diagram.png)]
+
+2.2.4 Розроблення реляційної бази даних та діаграми її структури
+На основі концептуальної моделі спроєктовано фізичну схему реляційної бази даних у СКБД PostgreSQL 16, що налічує 13 таблиць, приведених до третьої нормальної форми. Схема розгортається автоматизовано через міграцію Alembic та містить строгі зовнішні ключі, перевірочні обмеження (CHECK end_time > start_time) і складені унікальні індекси для ідемпотентної дедуплікації пакетних даних. Фізичну діаграму структури бази даних (файл docs/diagrams/db_structure.drawio) зображено на рисунку 2.4, а призначення кожної таблиці систематизовано у таблиці 2.1.
+[Рисунок 2.4 — Фізична діаграма структури бази даних PostgreSQL 16 (db_structure.png)]
+
+Таблиця 2.1 — Опис таблиць реляційної бази даних SmartRack
+№ | Назва таблиці | Первинний ключ | Призначення та ключові обмеження
+------------------------------------------------------------
+1 | users | id (UUID PK) | Облікові записи користувачів, ролі доступу, мовно-регіональні налаштування (uk/en, metric/imperial, часовий пояс) та прапорець знеособлення GDPR.
+2 | racks | id (UUID PK) | Метадані фізичних стелажів (унікальний код, розташування, розмірність сітки, MAC-адреса BLE, SHA-256 геш токена пристрою).
+3 | cells | id (UUID PK) | Окремі комірки стелажа (позиція row/col, унікальний QR-токен, параметри калібрування baseline_mm, поточні фізичний і логічний стани).
+4 | items | id (UUID PK) | Довідник обладнання та приладів із локалізованими назвами (uk/en), номінальною висотою та допустимим відхиленням.
+5 | bookings | id (UUID PK) | Часові бронювання комірок із псевдонімізованим ідентифікатором booked_by_label та обмеженням end_time > start_time.
+6 | placement_events | id (UUID PK) | Події сканування QR-коду та підтвердження покладання або вилучення предмета з прапорцем верифікації датчиком.
+7 | telemetry_readings | id (UUID PK) | Потокові та пакетні виміри відстані; складений унікальний індекс (cell_id, recorded_at) забезпечує ідемпотентну дедуплікацію.
+8 | state_transitions | id (UUID PK) | Незмінний архів фізичних переходів комірок (EMPTY <-> OCCUPIED) із розрахованою висотою об'єкта та часом стабілізації.
+9 | usage_aggregates | id (UUID PK) | Погодинні та добові аналітичні показники коефіцієнта зайнятості, простою бронювань та вертикального використання простору.
+10 | discrepancies | id (UUID PK) | Зафіксовані інвентарні незбіги між бронюванням і фізичним станом із JSONB-знімком контексту та діагностичним поясненням.
+11 | calibration_logs | id (UUID PK) | Історія BLE-калібрувань датчиків (попередня і нова базова відстань, поріг, гістерезис, середньоквадратичне відхилення сигналу).
+12 | system_settings | key (VARCHAR PK) | Глобальні конфігураційні параметри системи у форматі JSONB із зазначенням категорії та відповідального адміністратора.
+13 | audit_logs | id (UUID PK) | Журнал аудиту критичних адміністративних операцій, перевипуску токенів пристроїв та знеособлення даних за GDPR.
+
+
+2.2.5 Реалізація об'єктно-реляційного відображення та функцій доступу до бази даних
+Рівень доступу до даних реалізовано із застосуванням типізованого відображення SQLAlchemy 2.0 (Mapped / mapped_column) та патерну «Репозиторій». Узагальнений клас BaseRepository[ModelT] (повний лістинг наведено у додатку А, файл app/repositories/base_repository.py) інкапсулює типові операції читання, створення, збереження та видалення сутностей, обов'язково огортаючи модифікуючі запити у блоки try...except SQLAlchemyError з автоматичним відкатом транзакції (session.rollback()) та перетворенням низькорівневих винятків на типізовані винятки предметної області. Нижче наведено фрагмент методу атомарного збереження сутності (додаток А, рядки 37–50):
+ 37     def add_and_commit(self, entity: ModelT) -> ModelT:
+ 38         try:
+ 39             self._session.add(entity)
+ 40             self._session.commit()
+ 41             self._session.refresh(entity)
+ 42             return entity
+ 43         except IntegrityError as exc:
+ 44             self._session.rollback()
+ 45             logger.warning("Конфлікт цілісності у %s: %s", self._model_cls.__name__, exc)
+ 46             raise DuplicateEntityError() from exc
+ 47         except SQLAlchemyError as exc:
+ 48             self._session.rollback()
+ 49             logger.exception("Помилка збереження у %s: %s", self._model_cls.__name__, exc)
+ 50             raise DatabaseOperationError() from exc
+
+Для надійного прийому пакетів телеметрії з кільцевого буфера мікроконтролера ESP32 у класі TelemetryRepository (див. додаток А, файл app/repositories/telemetry_repository.py) застосовано діалектну конструкцію PostgreSQL INSERT ... ON CONFLICT DO NOTHING за складеними унікальними обмеженнями uq_telemetry_cell_recorded_at та uq_transition_cell_time_state. Це гарантує повну ідемпотентність повторного завантаження пакетів без створення дублікатів записів. Також в ORM-моделях Cell та Booking (див. додаток А) реалізовано генерацію канонічних QR-ідентифікаторів формату smartrack://v1/rack/{rack_code}/cell/{cell_code}?token={qr_token} і псевдонімізацію поля booked_by_label.
+
+2.2.6 Проєктування та специфікація прикладного програмного інтерфейсу
+Прикладний програмний інтерфейс серверної частини спроєктовано у стилі REST із версіонуванням префікса /api/v1 та доповнено подієвим каналом WebSocket для живого відображення станів стелажа. Усі схеми вхідних запитів та вихідних відповідей описано за допомогою моделей Pydantic v2, а повну специфікацію у стандарті OpenAPI 3.1 експортовано до файлу docs/api/openapi.json (фрагмент специфікації наведено у додатку В). Перелік реалізованих кінцевих точок подано у таблиці 2.2.
+
+Таблиця 2.2 — Специфікація кінцевих точок API серверної частини SmartRack
+Метод | Шлях (Endpoint) | Авторизація | Призначення
+------------------------------------------------------------
+GET | /api/v1/health | Без авторизації | Перевірка готовності API та підключення до PostgreSQL (SELECT 1).
+POST | /api/v1/auth/register | Відкритий | Реєстрація нового користувача з псевдонімом USR-XXXX та згодою GDPR.
+POST | /api/v1/auth/login | Відкритий | Автентифікація за електронною поштою й паролем та видача JWT.
+GET | /api/v1/users/me | JWT | Отримання профілю поточного авторизованого користувача.
+GET | /api/v1/users/me/export | JWT | Експорт персональних даних і бронювань користувача (ст. 15/20 GDPR).
+DELETE | /api/v1/users/me | JWT | Знеособлення облікового запису зі збереженням історії агрегатів (ст. 17 GDPR).
+GET / PATCH | /api/v1/users/{id} | JWT (ADMIN) | Перегляд переліку користувачів, зміна ролі або мовних налаштувань.
+GET / POST | /api/v1/racks | JWT (ADMIN/MGR) | Перегляд і реєстрація стелажа з автоматичним створенням комірок та токена.
+GET | /api/v1/racks/{id}/scheme | JWT | Отримання повної 2D-схеми стелажа зі станами FSM і колірними мітками.
+POST | /api/v1/racks/{id}/regenerate-device-token | JWT (ADMIN) | Перевипуск секретного токена X-Device-Token для контролера ESP32.
+GET | /api/v1/cells/by-qr/{qrToken} | JWT | Пошук комірки та активного бронювання за зчитаним QR-токеном.
+POST / GET | /api/v1/cells/{id}/calibration | JWT (TECH/ADMIN) | Збереження параметрів BLE-калібрування та перегляд журналу калібрувань.
+GET / POST / PATCH / DELETE | /api/v1/items | JWT (ADMIN/MGR) | Керування довідником приладів із сортуванням за абеткою обраної локалі.
+GET / POST / PATCH | /api/v1/bookings | JWT | Створення, перегляд і скасування бронювань із перевіркою висоти та перетинів.
+POST | /api/v1/placements/confirm | JWT | Підтвердження розміщення або вилучення предмета зі звіркою даних датчика.
+POST | /api/v1/telemetry/stream | X-Device-Token | Прийом потокового виміру відстані ESP32, запис переходу та WebSocket-розсилка.
+POST | /api/v1/telemetry/batch | X-Device-Token | Прийом пакету вимірів і переходів з офлайн-буфера ESP32 з дедуплікацією.
+GET | /api/v1/transitions | JWT | Читання архіву фізичних переходів стану комірок.
+GET | /api/v1/analytics/aggregates | JWT | Читання збережених погодинних і добових агрегатів використання.
+GET | /api/v1/discrepancies | JWT | Читання журналу виявлених розбіжностей між обліковим і фізичним станами.
+GET / PUT | /api/v1/settings/{key} | JWT (ADMIN) | Перегляд і оновлення глобальних параметрів системи у форматі JSONB.
+WS | /ws/v1/racks/{rack_key}/live | WebSocket | Жива трансляція подій CELL_DISTANCE_UPDATED та TRANSITION_OCCURRED.
+
+
+2.2.7 Програмна реалізація взаємодії серверної частини з клієнтами, інтернаціоналізації та захисту даних
+Прикладні сервіси (AuthService, RackService, CellService, BookingService, TelemetryService) побудовано за принципом розділення запитів і модифікаторів (Command-Query Separation): методи читання не змінюють стан бази даних, а модифікуючі методи виконують валідацію доменних правил і фіксують транзакцію. Повна реалізація сервісів, маршрутизаторів FastAPI та менеджера WebSocket-підключень наведена у додатку Б. Нижче показано фрагмент обробника потокової телеметрії від мікроконтролера ESP32 (див. додаток Б, файл app/api/v1/telemetry.py, рядки 37–60):
+ 37 @telemetry_router.post(
+ 38     "/stream",
+ 39     response_model=TelemetryStreamResponse,
+ 40     status_code=status.HTTP_201_CREATED,
+ 41     summary="Прийом потокового виміру відстані від ESP32",
+ 42 )
+ 43 async def ingest_stream_telemetry(
+ 44     payload: TelemetryStreamRequest,
+ 45     rack: Rack = Depends(verify_device_token),
+ 46     ctx: RequestContext = Depends(get_request_context),
+ 47     session: Session = Depends(get_db_session),
+ 48 ) -> TelemetryStreamResponse:
+ 49     reading, cell_code, transition_recorded = await TelemetryService(session).ingest_stream(
+ 50         authenticated_rack=rack,
+ 51         payload=payload,
+ 52     )
+ 53     return TelemetryStreamResponse(
+ 54         reading_id=reading.id,
+ 55         cell_id=reading.cell_id,
+ 56         cell_code=cell_code,
+ 57         physical_state="OCCUPIED" if reading.is_present else "EMPTY",
+ 58         transition_recorded=transition_recorded,
+ 59         estimated_height=build_length_out(reading.estimated_height_mm, ctx),
+ 60     )
+
+Окрему увагу приділено реалізації наскрізних вимог дисципліни:
+  — інтернаціоналізація та локалізація (app/core/i18n.py): підтримка заголовка Accept-Language (uk/en) для повідомлень і локалізованих назв приладів, детерміноване сортування української абетки з літерами Ґ, Є, І, Ї, конвертація довжин між метричною (мм) та імперською (дюйми, X-Unit-System: imperial) системами мір, а також паралельне повернення часу в стандарті UTC і в локальному часовому поясі (X-Timezone) із зазначенням напряму тексту text_direction: ltr;
+  — автентифікація та розмежування прав доступу: паролі користувачів зберігаються у вигляді гешів bcrypt, сесії клієнтів захищено підписаними JWT-токенами з рольовими перевірками (ADMIN, LAB_MANAGER, TECHNICIAN, MEMBER), а запити контролерів ESP32 перевіряються за SHA-256 гешем заголовка X-Device-Token у сталий час;
+  — захист персональних даних (GDPR): у бронюваннях використовується псевдонімізована мітка booked_by_label замість персонального імені; користувачеві доступний переносний експорт власних даних (GET /api/v1/users/me/export) та право на стирання даних через знеособлення профілю (DELETE /api/v1/users/me) без порушення цілісності історичних агрегатів використання.
+
+2.2.8 Перевірка працездатності серверної частини програмної системи
+Працездатність бази даних та API перевірено на розгорнутому контейнері PostgreSQL 16 із двома базами даних (smartrack і smartrack_test). Після виконання міграції Alembic та двократного запуску скрипту початкового наповнення app/db/seed.py підтверджено наявність усіх 13 таблиць і ідемпотентність ініціалізації даних. Інтерактивну документацію запущеного сервера в інтерфейсі Swagger UI показано на рисунку 2.5.
+[Рисунок 2.5 — Інтерактивна документація SmartRack Server API в інтерфейсі Swagger UI (swagger_ui.png)]
+Для автоматизованої верифікації розроблено набір модульних та інтеграційних тестів pytest (файли tests/test_repositories.py та tests/test_api.py), що охоплюють відкати транзакцій, обмеження унікальності, створення стелажа й QR-пошук, BLE-калібрування, валідацію висоти та часових конфліктів бронювань, підтвердження розміщення, живу розсилку WebSocket, локалізацію uk/en, конвертацію дюймів та операції експорту й знеособлення GDPR. Результати виконання тестового набору:
+============================= test session starts =============================
+platform win32 -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\lab2_report\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\arkpz-pzpi-24-2-karban-vadym\Task2\arkpz-pzpi-24-2-karban-vadym-task2
+plugins: anyio-4.16.0
+collecting ... collected 10 items
+
+tests/test_api.py::test_health_and_auth_rbac PASSED                      [ 10%]
+tests/test_api.py::test_rack_creation_scheme_and_qr_lookup PASSED        [ 20%]
+tests/test_api.py::test_ble_calibration_and_audit_logs PASSED            [ 30%]
+tests/test_api.py::test_booking_validation_conflict_and_placement_confirm PASSED [ 40%]
+tests/test_api.py::test_stream_batch_and_websocket_live_push PASSED      [ 50%]
+tests/test_api.py::test_i18n_units_collation_and_gdpr_lifecycle PASSED   [ 60%]
+tests/test_repositories.py::test_user_repository_duplicate_email_triggers_rollback PASSED [ 70%]
+tests/test_repositories.py::test_rack_and_cell_repository_queries PASSED [ 80%]
+tests/test_repositories.py::test_telemetry_repository_batch_deduplication PASSED [ 90%]
+tests/test_repositories.py::test_item_repository_active_lookup PASSED    [100%]
+
+============================== warnings summary ===============================
+..\..\..\lab2_report\.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\lab2_report\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 10 passed, 1 warning in 17.32s ========================
+
+Додатково виконано навантажувальну імітацію роботи контролера ESP32 за допомогою скрипту scripts/simulate_rack.py проти запущеного сервера Uvicorn: перевірено потоковий перехід комірки A2 у стан OCCUPIED та повторну відправку пакету телеметрії для підтвердження повної дедуплікації (у другій спробі inserted_readings = 0, deduplicated_readings = 2). Отриманий вивід симулятора та фінальний стан 2D-схеми стелажа наведено нижче:
+1) Health check: {'status': 'ok', 'database': 'connected', 'timestamp_utc': '2026-11-27T11:49:08.419761Z'}
+2) Stream telemetry A2 -> OCCUPIED: {"reading_id": "673eb7b9-ccef-43b1-9ef4-5af355ede574", "cell_id": "bab2fc89-68c8-44d8-9b4f-9d23ad06e17b", "cell_code": "A2", "physical_state": "OCCUPIED", "transition_recorded": true, "estimated_height": {"mm": 160, "display_value": 160.0, "display_unit": "мм"}}
+3) Batch upload (1st attempt): {"rack_code": "rack-lab-01", "inserted_readings": 2, "deduplicated_readings": 0, "inserted_transitions": 1, "deduplicated_transitions": 0}
+4) Batch upload (2nd attempt - deduplicated): {"rack_code": "rack-lab-01", "inserted_readings": 0, "deduplicated_readings": 2, "inserted_transitions": 0, "deduplicated_transitions": 1}
+
+--- Стан 2D-схеми стелажа після симуляції ---
+A1 OCCUPIED CONFIRMED_OCCUPIED OCCUPIED_VERIFIED {'mm': 144, 'display_value': 144.0, 'display_unit': 'мм'}
+A2 OCCUPIED FREE ANOMALY_UNEXPECTED_ITEM {'mm': 140, 'display_value': 140.0, 'display_unit': 'мм'}
+A3 OCCUPIED FREE ANOMALY_UNEXPECTED_ITEM {'mm': 185, 'display_value': 185.0, 'display_unit': 'мм'}
+B1 EMPTY FREE FREE_EMPTY {'mm': 298, 'display_value': 298.0, 'display_unit': 'мм'}
+B2 EMPTY RESERVED_AWAITING RESERVED_EMPTY {'mm': 298, 'display_value': 298.0, 'display_unit': 'мм'}
+B3 EMPTY FREE FREE_EMPTY {'mm': 298, 'display_value': 298.0, 'display_unit': 'мм'}
+
+
+2.3 Висновки
+У ході виконання лабораторної роботи №2 розроблено й реалізовано серверну базу даних та прикладний програмний інтерфейс програмної системи обліку зайнятості комірок SmartRack. Сформовано чотирирівневу компонентну будову системи, побудовано UML-діаграму прецедентів серверної частини, концептуальну ER-діаграму та фізичну діаграму структури бази даних PostgreSQL 16 із 13 реляційних таблиць.
+На програмному рівні створено ORM-моделі SQLAlchemy 2.0, узагальнені й доменні репозиторії з транзакційною обробкою помилок, прикладні сервіси з дотриманням принципу поділу запитів і модифікаторів, 28 шляхів REST API (включно з підтримкою інтернаціоналізації uk/en, метричної й імперської систем мір, UTC/локального часу та механізмів GDPR) і живий канал WebSocket. Працездатність усіх компонентів підтверджено успішним проходженням 10 автоматизованих тестів pytest на реальній СКБД PostgreSQL 16 та тестуванням за допомогою симулятора контролера ESP32.
+
+================================================================================
+ДОДАТОК А
+================================================================================
+Лістинги програмного коду логіки взаємодії серверної частини з базою даних (ORM-моделі та репозиторії).
+
+Лістинг А.1 — Узагальнений базовий репозиторій (app/repositories/base_repository.py):
+  1 import logging
+  2 from typing import Generic, TypeVar
+  3 from uuid import UUID
+  4 
+  5 from sqlalchemy import select
+  6 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+  7 from sqlalchemy.orm import Session
+  8 
+  9 from app.core.constants import DEFAULT_PAGE_LIMIT
+ 10 from app.core.exceptions import DatabaseOperationError, DuplicateEntityError
+ 11 from app.db.base import Base
+ 12 
+ 13 ModelT = TypeVar("ModelT", bound=Base)
+ 14 logger = logging.getLogger("smartrack.repository")
+ 15 
+ 16 class BaseRepository(Generic[ModelT]):
+ 17 
+ 18     def __init__(self, session: Session, model_cls: type[ModelT]) -> None:
+ 19         self._session = session
+ 20         self._model_cls = model_cls
+ 21 
+ 22     def get_by_id(self, entity_id: UUID | str) -> ModelT | None:
+ 23         try:
+ 24             return self._session.get(self._model_cls, entity_id)
+ 25         except SQLAlchemyError as exc:
+ 26             logger.exception("Помилка читання сутності %s за ID: %s", self._model_cls.__name__, exc)
+ 27             raise DatabaseOperationError() from exc
+ 28 
+ 29     def list_paginated(self, offset: int = 0, limit: int = DEFAULT_PAGE_LIMIT) -> list[ModelT]:
+ 30         try:
+ 31             stmt = select(self._model_cls).offset(offset).limit(limit)
+ 32             return list(self._session.scalars(stmt).all())
+ 33         except SQLAlchemyError as exc:
+ 34             logger.exception("Помилка пагінованого читання %s: %s", self._model_cls.__name__, exc)
+ 35             raise DatabaseOperationError() from exc
+ 36 
+ 37     def add_and_commit(self, entity: ModelT) -> ModelT:
+ 38         try:
+ 39             self._session.add(entity)
+ 40             self._session.commit()
+ 41             self._session.refresh(entity)
+ 42             return entity
+ 43         except IntegrityError as exc:
+ 44             self._session.rollback()
+ 45             logger.warning("Конфлікт цілісності у %s: %s", self._model_cls.__name__, exc)
+ 46             raise DuplicateEntityError() from exc
+ 47         except SQLAlchemyError as exc:
+ 48             self._session.rollback()
+ 49             logger.exception("Помилка збереження у %s: %s", self._model_cls.__name__, exc)
+ 50             raise DatabaseOperationError() from exc
+ 51 
+ 52     def commit_changes(self, entity: ModelT | None = None) -> ModelT | None:
+ 53         try:
+ 54             self._session.commit()
+ 55             if entity is not None:
+ 56                 self._session.refresh(entity)
+ 57             return entity
+ 58         except IntegrityError as exc:
+ 59             self._session.rollback()
+ 60             logger.warning("Конфлікт цілісності при коміті %s: %s", self._model_cls.__name__, exc)
+ 61             raise DuplicateEntityError() from exc
+ 62         except SQLAlchemyError as exc:
+ 63             self._session.rollback()
+ 64             logger.exception("Помилка фіксації змін %s: %s", self._model_cls.__name__, exc)
+ 65             raise DatabaseOperationError() from exc
+ 66 
+ 67     def delete_and_commit(self, entity: ModelT) -> None:
+ 68         try:
+ 69             self._session.delete(entity)
+ 70             self._session.commit()
+ 71         except SQLAlchemyError as exc:
+ 72             self._session.rollback()
+ 73             logger.exception("Помилка видалення з %s: %s", self._model_cls.__name__, exc)
+ 74             raise DatabaseOperationError() from exc
+
+
+Лістинг А.2 — Репозиторій ідемпотентної пакетної телеметрії (app/repositories/telemetry_repository.py):
+  1 import logging
+  2 
+  3 from sqlalchemy.dialects.postgresql import insert as pg_insert
+  4 from sqlalchemy.exc import SQLAlchemyError
+  5 from sqlalchemy.orm import Session
+  6 
+  7 from app.core.exceptions import DatabaseOperationError
+  8 from app.models.telemetry import StateTransition, TelemetryReading
+  9 from app.repositories.base_repository import BaseRepository
+ 10 
+ 11 logger = logging.getLogger("smartrack.telemetry_repo")
+ 12 
+ 13 class TelemetryRepository(BaseRepository[TelemetryReading]):
+ 14 
+ 15     def __init__(self, session: Session) -> None:
+ 16         super().__init__(session, TelemetryReading)
+ 17 
+ 18     def insert_readings_idempotent(self, rows: list[dict]) -> tuple[int, int]:
+ 19         if not rows:
+ 20             return 0, 0
+ 21         try:
+ 22             stmt = (
+ 23                 pg_insert(TelemetryReading)
+ 24                 .values(rows)
+ 25                 .on_conflict_do_nothing(constraint="uq_telemetry_cell_recorded_at")
+ 26                 .returning(TelemetryReading.id)
+ 27             )
+ 28             inserted_ids = list(self._session.scalars(stmt).all())
+ 29             inserted_count = len(inserted_ids)
+ 30             return inserted_count, len(rows) - inserted_count
+ 31         except SQLAlchemyError as exc:
+ 32             self._session.rollback()
+ 33             logger.exception("Помилка пакетної вставки telemetry_readings: %s", exc)
+ 34             raise DatabaseOperationError() from exc
+ 35 
+ 36     def insert_transitions_idempotent(self, rows: list[dict]) -> tuple[int, int]:
+ 37         if not rows:
+ 38             return 0, 0
+ 39         try:
+ 40             stmt = (
+ 41                 pg_insert(StateTransition)
+ 42                 .values(rows)
+ 43                 .on_conflict_do_nothing(constraint="uq_transition_cell_time_state")
+ 44                 .returning(StateTransition.id)
+ 45             )
+ 46             inserted_ids = list(self._session.scalars(stmt).all())
+ 47             inserted_count = len(inserted_ids)
+ 48             return inserted_count, len(rows) - inserted_count
+ 49         except SQLAlchemyError as exc:
+ 50             self._session.rollback()
+ 51             logger.exception("Помилка пакетної вставки state_transitions: %s", exc)
+ 52             raise DatabaseOperationError() from exc
+
+
+Лістинг А.3 — ORM-модель комірки стелажа (app/models/cell.py):
+  1 from datetime import datetime, timezone
+  2 import uuid
+  3 
+  4 from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
+  5 from sqlalchemy.dialects.postgresql import UUID
+  6 from sqlalchemy.orm import Mapped, mapped_column, relationship
+  7 
+  8 from app.core.constants import (
+  9     DEFAULT_BASELINE_MM,
+ 10     DEFAULT_DEBOUNCE_MS,
+ 11     DEFAULT_HYSTERESIS_MM,
+ 12     DEFAULT_THRESHOLD_DELTA_MM,
+ 13     QR_URI_PREFIX,
+ 14 )
+ 15 from app.db.base import Base
+ 16 from app.models.enums import CellLogicalStatus, CellPhysicalState
+ 17 
+ 18 class Cell(Base):
+ 19 
+ 20     __tablename__ = "cells"
+ 21     __table_args__ = (
+ 22         UniqueConstraint("rack_id", "cell_code", name="uq_cells_rack_code"),
+ 23         UniqueConstraint("rack_id", "row_index", "col_index", name="uq_cells_rack_position"),
+ 24     )
+ 25 
+ 26     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+ 27     rack_id: Mapped[uuid.UUID] = mapped_column(
+ 28         UUID(as_uuid=True),
+ 29         ForeignKey("racks.id", ondelete="CASCADE"),
+ 30         nullable=False,
+ 31         index=True,
+ 32     )
+ 33     cell_code: Mapped[str] = mapped_column(String(16), nullable=False)
+ 34     row_index: Mapped[int] = mapped_column(Integer, nullable=False)
+ 35     col_index: Mapped[int] = mapped_column(Integer, nullable=False)
+ 36     qr_token: Mapped[str] = mapped_column(String(96), unique=True, nullable=False, index=True)
+ 37     max_height_mm: Mapped[int] = mapped_column(Integer, nullable=False, default=DEFAULT_BASELINE_MM)
+ 38     baseline_mm: Mapped[int] = mapped_column(Integer, nullable=False, default=DEFAULT_BASELINE_MM)
+ 39     threshold_delta_mm: Mapped[int] = mapped_column(
+ 40         Integer,
+ 41         nullable=False,
+ 42         default=DEFAULT_THRESHOLD_DELTA_MM,
+ 43     )
+ 44     hysteresis_mm: Mapped[int] = mapped_column(Integer, nullable=False, default=DEFAULT_HYSTERESIS_MM)
+ 45     debounce_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=DEFAULT_DEBOUNCE_MS)
+ 46     last_distance_mm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+ 47     physical_state: Mapped[str] = mapped_column(
+ 48         String(32),
+ 49         nullable=False,
+ 50         default=CellPhysicalState.EMPTY.value,
+ 51     )
+ 52     logical_status: Mapped[str] = mapped_column(
+ 53         String(32),
+ 54         nullable=False,
+ 55         default=CellLogicalStatus.FREE.value,
+ 56     )
+ 57     updated_at: Mapped[datetime] = mapped_column(
+ 58         DateTime(timezone=True),
+ 59         nullable=False,
+ 60         default=lambda: datetime.now(timezone.utc),
+ 61         onupdate=lambda: datetime.now(timezone.utc),
+ 62     )
+ 63 
+ 64     rack = relationship("Rack", back_populates="cells")
+ 65     bookings = relationship("Booking", back_populates="cell")
+ 66     calibration_logs = relationship(
+ 67         "CalibrationLog",
+ 68         back_populates="cell",
+ 69         cascade="all, delete-orphan",
+ 70     )
+ 71 
+ 72     def build_qr_uri(self, rack_code: str) -> str:
+ 73         return f"{QR_URI_PREFIX}/rack/{rack_code}/cell/{self.cell_code}?token={self.qr_token}"
+
+
+Лістинг А.4 — ORM-моделі бронювань та підтверджень розміщення (app/models/booking.py):
+  1 from datetime import datetime, timezone
+  2 import uuid
+  3 
+  4 from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String
+  5 from sqlalchemy.dialects.postgresql import UUID
+  6 from sqlalchemy.orm import Mapped, mapped_column, relationship
+  7 
+  8 from app.db.base import Base
+  9 from app.models.enums import BookingStatus
+ 10 
+ 11 class Booking(Base):
+ 12 
+ 13     __tablename__ = "bookings"
+ 14     __table_args__ = (CheckConstraint("end_time > start_time", name="end_after_start"),)
+ 15 
+ 16     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+ 17     cell_id: Mapped[uuid.UUID] = mapped_column(
+ 18         UUID(as_uuid=True),
+ 19         ForeignKey("cells.id", ondelete="CASCADE"),
+ 20         nullable=False,
+ 21         index=True,
+ 22     )
+ 23     item_id: Mapped[uuid.UUID] = mapped_column(
+ 24         UUID(as_uuid=True),
+ 25         ForeignKey("items.id", ondelete="RESTRICT"),
+ 26         nullable=False,
+ 27         index=True,
+ 28     )
+ 29     user_id: Mapped[uuid.UUID | None] = mapped_column(
+ 30         UUID(as_uuid=True),
+ 31         ForeignKey("users.id", ondelete="SET NULL"),
+ 32         nullable=True,
+ 33         index=True,
+ 34     )
+ 35     booked_by_label: Mapped[str] = mapped_column(String(64), nullable=False)
+ 36     start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+ 37     end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+ 38     status: Mapped[str] = mapped_column(
+ 39         String(32),
+ 40         nullable=False,
+ 41         default=BookingStatus.ACTIVE.value,
+ 42         index=True,
+ 43     )
+ 44     created_at: Mapped[datetime] = mapped_column(
+ 45         DateTime(timezone=True),
+ 46         nullable=False,
+ 47         default=lambda: datetime.now(timezone.utc),
+ 48     )
+ 49 
+ 50     cell = relationship("Cell", back_populates="bookings")
+ 51     item = relationship("Item", back_populates="bookings")
+ 52     user = relationship("User", back_populates="bookings")
+ 53     placement_events = relationship(
+ 54         "PlacementEvent",
+ 55         back_populates="booking",
+ 56         cascade="all, delete-orphan",
+ 57     )
+ 58 
+ 59 class PlacementEvent(Base):
+ 60 
+ 61     __tablename__ = "placement_events"
+ 62 
+ 63     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+ 64     booking_id: Mapped[uuid.UUID] = mapped_column(
+ 65         UUID(as_uuid=True),
+ 66         ForeignKey("bookings.id", ondelete="CASCADE"),
+ 67         nullable=False,
+ 68         index=True,
+ 69     )
+ 70     cell_id: Mapped[uuid.UUID] = mapped_column(
+ 71         UUID(as_uuid=True),
+ 72         ForeignKey("cells.id", ondelete="CASCADE"),
+ 73         nullable=False,
+ 74         index=True,
+ 75     )
+ 76     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+ 77         UUID(as_uuid=True),
+ 78         ForeignKey("users.id", ondelete="SET NULL"),
+ 79         nullable=True,
+ 80     )
+ 81     event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+ 82     source_channel: Mapped[str] = mapped_column(String(32), nullable=False)
+ 83     measured_distance_mm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+ 84     sensor_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+ 85     created_at: Mapped[datetime] = mapped_column(
+ 86         DateTime(timezone=True),
+ 87         nullable=False,
+ 88         default=lambda: datetime.now(timezone.utc),
+ 89     )
+ 90 
+ 91     booking = relationship("Booking", back_populates="placement_events")
+
+
+================================================================================
+ДОДАТОК Б
+================================================================================
+Лістинги програмного коду логіки взаємодії серверної частини з клієнтами (сервіси, маршрутизатори API та WebSocket).
+
+Лістинг Б.1 — Сервіс потокової та пакетної телеметрії (app/services/telemetry_service.py):
+  1 from datetime import datetime, timezone
+  2 from sqlalchemy.orm import Session
+  3 
+  4 from app.core.exceptions import EntityNotFoundError, ValidationRuleError
+  5 from app.models.enums import CellPhysicalState, IngestionMode
+  6 from app.models.rack import Rack
+  7 from app.models.telemetry import StateTransition, TelemetryReading
+  8 from app.repositories.booking_repository import BookingRepository
+  9 from app.repositories.rack_repository import CellRepository, RackRepository
+ 10 from app.repositories.telemetry_repository import TelemetryRepository
+ 11 from app.schemas.telemetry import (
+ 12     TelemetryBatchRequest,
+ 13     TelemetryBatchResponse,
+ 14     TelemetryStreamRequest,
+ 15 )
+ 16 from app.services.rack_service import resolve_fsm_and_color
+ 17 from app.services.ws_manager import ws_manager
+ 18 
+ 19 class TelemetryService:
+ 20 
+ 21     def __init__(self, session: Session) -> None:
+ 22         self._racks = RackRepository(session)
+ 23         self._cells = CellRepository(session)
+ 24         self._bookings = BookingRepository(session)
+ 25         self._telemetry = TelemetryRepository(session)
+ 26         self._session = session
+ 27 
+ 28     async def ingest_stream(
+ 29         self,
+ 30         authenticated_rack: Rack,
+ 31         payload: TelemetryStreamRequest,
+ 32     ) -> tuple[TelemetryReading, str, bool]:
+ 33         if payload.rack_id != authenticated_rack.code:
+ 34             raise ValidationRuleError(detail="rack_id mismatch with X-Device-Token")
+ 35 
+ 36         cell = self._cells.get_by_rack_and_code(authenticated_rack.id, payload.cell_code)
+ 37         if cell is None:
+ 38             raise EntityNotFoundError(detail=f"{authenticated_rack.code}/{payload.cell_code}")
+ 39 
+ 40         recorded_at = payload.recorded_at or datetime.now(timezone.utc)
+ 41         estimated_height = max(0, cell.baseline_mm - payload.distance_mm)
+ 42         new_physical_state = (
+ 43             CellPhysicalState.OCCUPIED.value if payload.is_present else CellPhysicalState.EMPTY.value
+ 44         )
+ 45         prev_state = cell.physical_state
+ 46         prev_distance = cell.last_distance_mm if cell.last_distance_mm is not None else cell.baseline_mm
+ 47 
+ 48         reading = TelemetryReading(
+ 49             cell_id=cell.id,
+ 50             ingestion_mode=IngestionMode.STREAM.value,
+ 51             distance_mm=payload.distance_mm,
+ 52             baseline_mm=cell.baseline_mm,
+ 53             estimated_height_mm=estimated_height,
+ 54             is_present=payload.is_present,
+ 55             sigma_mm=payload.sigma_mm,
+ 56             signal_quality=payload.signal_quality,
+ 57             recorded_at=recorded_at,
+ 58         )
+ 59         self._session.add(reading)
+ 60 
+ 61         transition_recorded = False
+ 62         if prev_state != new_physical_state and prev_state in (
+ 63             CellPhysicalState.EMPTY.value,
+ 64             CellPhysicalState.OCCUPIED.value,
+ 65         ):
+ 66             active_booking = self._bookings.get_active_booking_for_cell(cell.id, recorded_at)
+ 67             transition = StateTransition(
+ 68                 cell_id=cell.id,
+ 69                 matched_booking_id=active_booking.id if active_booking else None,
+ 70                 from_state=prev_state,
+ 71                 to_state=new_physical_state,
+ 72                 prev_distance_mm=prev_distance,
+ 73                 new_distance_mm=payload.distance_mm,
+ 74                 derived_height_mm=estimated_height,
+ 75                 stabilization_ms=cell.debounce_ms,
+ 76                 occurred_at=recorded_at,
+ 77             )
+ 78             self._session.add(transition)
+ 79             transition_recorded = True
+ 80 
+ 81         cell.last_distance_mm = payload.distance_mm
+ 82         cell.physical_state = new_physical_state
+ 83         authenticated_rack.last_seen_at = datetime.now(timezone.utc)
+ 84         self._telemetry.commit_changes(reading)
+ 85 
+ 86         fsm_state, ui_color = resolve_fsm_and_color(cell.physical_state, cell.logical_status)
+ 87         rack_keys = [str(authenticated_rack.id), authenticated_rack.code]
+ 88         await ws_manager.broadcast(
+ 89             rack_keys,
+ 90             {
+ 91                 "event": "CELL_DISTANCE_UPDATED",
+ 92                 "rack_code": authenticated_rack.code,
+ 93                 "cell_code": cell.cell_code,
+ 94                 "distance_mm": payload.distance_mm,
+ 95                 "estimated_height_mm": estimated_height,
+ 96                 "physical_state": cell.physical_state,
+ 97                 "logical_status": cell.logical_status,
+ 98                 "fsm_state": fsm_state,
+ 99                 "ui_color": ui_color,
+100                 "recorded_at": recorded_at.isoformat(),
+101             },
+102         )
+103         if transition_recorded:
+104             await ws_manager.broadcast(
+105                 rack_keys,
+106                 {
+107                     "event": "TRANSITION_OCCURRED",
+108                     "rack_code": authenticated_rack.code,
+109                     "cell_code": cell.cell_code,
+110                     "from_state": prev_state,
+111                     "to_state": new_physical_state,
+112                     "derived_height_mm": estimated_height,
+113                     "occurred_at": recorded_at.isoformat(),
+114                 },
+115             )
+116         return reading, cell.cell_code, transition_recorded
+117 
+118     async def ingest_batch(
+119         self,
+120         authenticated_rack: Rack,
+121         payload: TelemetryBatchRequest,
+122     ) -> TelemetryBatchResponse:
+123         if payload.rack_id != authenticated_rack.code:
+124             raise ValidationRuleError(detail="rack_id mismatch with X-Device-Token")
+125 
+126         cells = self._cells.list_by_rack(authenticated_rack.id)
+127         cell_map = {cell.cell_code: cell for cell in cells}
+128 
+129         reading_rows: list[dict] = []
+130         latest_reading_by_cell: dict[str, tuple[datetime, int, bool]] = {}
+131         for item in payload.readings:
+132             cell = cell_map.get(item.cell_code)
+133             if cell is None:
+134                 raise EntityNotFoundError(detail=f"{authenticated_rack.code}/{item.cell_code}")
+135             reading_rows.append(
+136                 {
+137                     "cell_id": cell.id,
+138                     "ingestion_mode": IngestionMode.BATCH.value,
+139                     "distance_mm": item.distance_mm,
+140                     "baseline_mm": item.baseline_mm,
+141                     "estimated_height_mm": max(0, item.baseline_mm - item.distance_mm),
+142                     "is_present": item.is_present,
+143                     "sigma_mm": None,
+144                     "signal_quality": item.signal_quality,
+145                     "recorded_at": item.timestamp,
+146                 }
+147             )
+148             prev = latest_reading_by_cell.get(item.cell_code)
+149             if prev is None or item.timestamp > prev[0]:
+150                 latest_reading_by_cell[item.cell_code] = (
+151                     item.timestamp,
+152                     item.distance_mm,
+153                     item.is_present,
+154                 )
+155 
+156         transition_rows: list[dict] = []
+157         for tr in payload.transitions:
+158             cell = cell_map.get(tr.cell_code)
+159             if cell is None:
+160                 raise EntityNotFoundError(detail=f"{authenticated_rack.code}/{tr.cell_code}")
+161             active_booking = self._bookings.get_active_booking_for_cell(cell.id, tr.occurred_at)
+162             transition_rows.append(
+163                 {
+164                     "cell_id": cell.id,
+165                     "matched_booking_id": active_booking.id if active_booking else None,
+166                     "from_state": tr.from_state,
+167                     "to_state": tr.to_state,
+168                     "prev_distance_mm": tr.prev_distance_mm,
+169                     "new_distance_mm": tr.new_distance_mm,
+170                     "derived_height_mm": max(0, cell.baseline_mm - tr.new_distance_mm),
+171                     "stabilization_ms": tr.stabilization_ms,
+172                     "occurred_at": tr.occurred_at,
+173                 }
+174             )
+175 
+176         ins_readings, dup_readings = self._telemetry.insert_readings_idempotent(reading_rows)
+177         ins_trans, dup_trans = self._telemetry.insert_transitions_idempotent(transition_rows)
+178 
+179         for cell_code, (_, dist_mm, is_present) in latest_reading_by_cell.items():
+180             cell = cell_map[cell_code]
+181             cell.last_distance_mm = dist_mm
+182             cell.physical_state = (
+183                 CellPhysicalState.OCCUPIED.value if is_present else CellPhysicalState.EMPTY.value
+184             )
+185 
+186         authenticated_rack.firmware_version = payload.firmware_version
+187         authenticated_rack.last_seen_at = datetime.now(timezone.utc)
+188         self._telemetry.commit_changes()
+189 
+190         return TelemetryBatchResponse(
+191             rack_code=authenticated_rack.code,
+192             inserted_readings=ins_readings,
+193             deduplicated_readings=dup_readings,
+194             inserted_transitions=ins_trans,
+195             deduplicated_transitions=dup_trans,
+196         )
+
+
+Лістинг Б.2 — Сервіс бронювань та підтвердження розміщення (app/services/booking_service.py):
+  1 from uuid import UUID
+  2 
+  3 from sqlalchemy.orm import Session
+  4 
+  5 from app.core.constants import SENSOR_DEADZONE_MM
+  6 from app.core.exceptions import (
+  7     BookingConflictError,
+  8     DimensionIncompatibleError,
+  9     EntityNotFoundError,
+ 10     PermissionDeniedError,
+ 11     ValidationRuleError,
+ 12 )
+ 13 from app.models.booking import Booking, PlacementEvent
+ 14 from app.models.enums import (
+ 15     BookingStatus,
+ 16     CellLogicalStatus,
+ 17     CellPhysicalState,
+ 18     PlacementEventType,
+ 19     UserRole,
+ 20 )
+ 21 from app.models.user import User
+ 22 from app.repositories.booking_repository import BookingRepository
+ 23 from app.repositories.rack_repository import CellRepository, ItemRepository
+ 24 from app.schemas.booking import BookingCreateRequest, PlacementConfirmRequest
+ 25 
+ 26 class BookingService:
+ 27 
+ 28     def __init__(self, session: Session) -> None:
+ 29         self._bookings = BookingRepository(session)
+ 30         self._cells = CellRepository(session)
+ 31         self._items = ItemRepository(session)
+ 32 
+ 33     def list_bookings(
+ 34         self,
+ 35         cell_id: UUID | None = None,
+ 36         status: str | None = None,
+ 37         user_id: UUID | None = None,
+ 38     ) -> list[Booking]:
+ 39         return self._bookings.list_filtered(cell_id=cell_id, status=status, user_id=user_id)
+ 40 
+ 41     def get_booking(self, booking_id: UUID) -> Booking:
+ 42         booking = self._bookings.get_detailed(booking_id)
+ 43         if booking is None:
+ 44             raise EntityNotFoundError(detail=str(booking_id))
+ 45         return booking
+ 46 
+ 47     def create_booking(self, payload: BookingCreateRequest, current_user: User) -> Booking:
+ 48         if payload.end_time <= payload.start_time:
+ 49             raise ValidationRuleError(detail="end_time must be after start_time")
+ 50 
+ 51         cell = self._cells.get_by_id(payload.cell_id)
+ 52         if cell is None:
+ 53             raise EntityNotFoundError(detail=str(payload.cell_id))
+ 54 
+ 55         item = self._items.get_by_id(payload.item_id)
+ 56         if item is None or not item.is_active:
+ 57             raise EntityNotFoundError(detail=str(payload.item_id))
+ 58 
+ 59         usable_clearance_mm = cell.baseline_mm - SENSOR_DEADZONE_MM
+ 60         if item.expected_height_mm > usable_clearance_mm:
+ 61             raise DimensionIncompatibleError(
+ 62                 detail=f"{item.expected_height_mm}mm > {usable_clearance_mm}mm"
+ 63             )
+ 64 
+ 65         overlaps = self._bookings.find_overlapping_bookings(
+ 66             cell_id=cell.id,
+ 67             start_time=payload.start_time,
+ 68             end_time=payload.end_time,
+ 69         )
+ 70         if overlaps:
+ 71             raise BookingConflictError(detail=cell.cell_code)
+ 72 
+ 73         booking = Booking(
+ 74             cell_id=cell.id,
+ 75             item_id=item.id,
+ 76             user_id=current_user.id,
+ 77             booked_by_label=current_user.public_label,
+ 78             start_time=payload.start_time,
+ 79             end_time=payload.end_time,
+ 80             status=BookingStatus.ACTIVE.value,
+ 81         )
+ 82         if cell.logical_status == CellLogicalStatus.FREE.value:
+ 83             cell.logical_status = CellLogicalStatus.RESERVED_AWAITING.value
+ 84 
+ 85         created = self._bookings.add_and_commit(booking)
+ 86         return self.get_booking(created.id)
+ 87 
+ 88     def cancel_booking(self, booking_id: UUID, current_user: User) -> Booking:
+ 89         booking = self.get_booking(booking_id)
+ 90         is_privileged = current_user.role in (UserRole.ADMIN.value, UserRole.LAB_MANAGER.value)
+ 91         if booking.user_id != current_user.id and not is_privileged:
+ 92             raise PermissionDeniedError()
+ 93 
+ 94         if booking.status in (BookingStatus.CANCELLED.value, BookingStatus.COMPLETED.value):
+ 95             raise ValidationRuleError(detail=f"Cannot cancel booking in status {booking.status}")
+ 96 
+ 97         booking.status = BookingStatus.CANCELLED.value
+ 98         if booking.cell.logical_status in (
+ 99             CellLogicalStatus.RESERVED_AWAITING.value,
+100             CellLogicalStatus.CONFIRMED_OCCUPIED.value,
+101         ):
+102             booking.cell.logical_status = CellLogicalStatus.FREE.value
+103 
+104         self._bookings.commit_changes(booking)
+105         return booking
+106 
+107     def confirm_placement(
+108         self,
+109         payload: PlacementConfirmRequest,
+110         current_user: User,
+111     ) -> tuple[PlacementEvent, Booking]:
+112         booking = self.get_booking(payload.booking_id)
+113         cell = booking.cell
+114 
+115         if payload.event_type == PlacementEventType.PLACEMENT_CONFIRMED.value:
+116             sensor_verified = cell.physical_state == CellPhysicalState.OCCUPIED.value
+117             booking.status = BookingStatus.CONFIRMED.value
+118             cell.logical_status = CellLogicalStatus.CONFIRMED_OCCUPIED.value
+119         elif payload.event_type == PlacementEventType.REMOVAL_CONFIRMED.value:
+120             sensor_verified = cell.physical_state == CellPhysicalState.EMPTY.value
+121             booking.status = BookingStatus.COMPLETED.value
+122             cell.logical_status = CellLogicalStatus.FREE.value
+123         else:
+124             sensor_verified = False
+125 
+126         event = PlacementEvent(
+127             booking_id=booking.id,
+128             cell_id=cell.id,
+129             actor_user_id=current_user.id,
+130             event_type=payload.event_type,
+131             source_channel=payload.source_channel,
+132             measured_distance_mm=cell.last_distance_mm,
+133             sensor_verified=sensor_verified,
+134         )
+135         self._bookings.add_placement_event(event)
+136         self._bookings.commit_changes(booking)
+137         return event, booking
+
+
+Лістинг Б.3 — Маршрутизатори телеметрії, журналів, налаштувань та WebSocket (app/api/v1/telemetry.py):
+  1 from datetime import date, datetime, timezone
+  2 from uuid import UUID
+  3 
+  4 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
+  5 from sqlalchemy import text
+  6 from sqlalchemy.orm import Session
+  7 
+  8 from app.api.deps import get_current_user, get_request_context, require_roles, verify_device_token
+  9 from app.api.v1.mappers import to_discrepancy_out, to_setting_out, to_transition_out
+ 10 from app.core.exceptions import EntityNotFoundError
+ 11 from app.db.session import get_db_session
+ 12 from app.models.enums import AuditActionType, UserRole
+ 13 from app.models.rack import Rack
+ 14 from app.models.user import User
+ 15 from app.repositories.journal_repository import JournalRepository, SettingsRepository
+ 16 from app.schemas.common import RequestContext, build_length_out
+ 17 from app.schemas.telemetry import (
+ 18     DiscrepancyOut,
+ 19     StateTransitionOut,
+ 20     SystemSettingOut,
+ 21     SystemSettingUpdateRequest,
+ 22     TelemetryBatchRequest,
+ 23     TelemetryBatchResponse,
+ 24     TelemetryStreamRequest,
+ 25     TelemetryStreamResponse,
+ 26     UsageAggregateOut,
+ 27 )
+ 28 from app.services.telemetry_service import TelemetryService
+ 29 from app.services.ws_manager import ws_manager
+ 30 
+ 31 telemetry_router = APIRouter(prefix="/telemetry", tags=["Телеметрія ESP32 (Telemetry)"])
+ 32 journals_router = APIRouter(tags=["Архіви та журнали читання (Journals)"])
+ 33 settings_router = APIRouter(prefix="/settings", tags=["Системні налаштування (Settings)"])
+ 34 health_router = APIRouter(tags=["Стан системи (Health)"])
+ 35 ws_router = APIRouter(tags=["WebSocket трансляція (Live)"])
+ 36 
+ 37 @telemetry_router.post(
+ 38     "/stream",
+ 39     response_model=TelemetryStreamResponse,
+ 40     status_code=status.HTTP_201_CREATED,
+ 41     summary="Прийом потокового виміру відстані від ESP32",
+ 42 )
+ 43 async def ingest_stream_telemetry(
+ 44     payload: TelemetryStreamRequest,
+ 45     rack: Rack = Depends(verify_device_token),
+ 46     ctx: RequestContext = Depends(get_request_context),
+ 47     session: Session = Depends(get_db_session),
+ 48 ) -> TelemetryStreamResponse:
+ 49     reading, cell_code, transition_recorded = await TelemetryService(session).ingest_stream(
+ 50         authenticated_rack=rack,
+ 51         payload=payload,
+ 52     )
+ 53     return TelemetryStreamResponse(
+ 54         reading_id=reading.id,
+ 55         cell_id=reading.cell_id,
+ 56         cell_code=cell_code,
+ 57         physical_state="OCCUPIED" if reading.is_present else "EMPTY",
+ 58         transition_recorded=transition_recorded,
+ 59         estimated_height=build_length_out(reading.estimated_height_mm, ctx),
+ 60     )
+ 61 
+ 62 @telemetry_router.post(
+ 63     "/batch",
+ 64     response_model=TelemetryBatchResponse,
+ 65     status_code=status.HTTP_200_OK,
+ 66     summary="Прийом пакетної телеметрії та переходів з офлайн-буфера ESP32",
+ 67 )
+ 68 async def ingest_batch_telemetry(
+ 69     payload: TelemetryBatchRequest,
+ 70     rack: Rack = Depends(verify_device_token),
+ 71     session: Session = Depends(get_db_session),
+ 72 ) -> TelemetryBatchResponse:
+ 73     return await TelemetryService(session).ingest_batch(authenticated_rack=rack, payload=payload)
+ 74 
+ 75 @journals_router.get(
+ 76     "/transitions",
+ 77     response_model=list[StateTransitionOut],
+ 78     summary="Архів фізичних переходів стану комірок",
+ 79 )
+ 80 def list_state_transitions(
+ 81     cell_id: UUID | None = Query(default=None),
+ 82     limit: int = Query(default=100, ge=1, le=500),
+ 83     _user: User = Depends(get_current_user),
+ 84     ctx: RequestContext = Depends(get_request_context),
+ 85     session: Session = Depends(get_db_session),
+ 86 ) -> list[StateTransitionOut]:
+ 87     rows = JournalRepository(session).list_transitions(cell_id=cell_id, limit=limit)
+ 88     return [to_transition_out(row, ctx) for row in rows]
+ 89 
+ 90 @journals_router.get(
+ 91     "/analytics/aggregates",
+ 92     response_model=list[UsageAggregateOut],
+ 93     summary="Читання агрегатів використання комірок",
+ 94 )
+ 95 def list_usage_aggregates(
+ 96     cell_id: UUID | None = Query(default=None),
+ 97     period_date: date | None = Query(default=None),
+ 98     limit: int = Query(default=100, ge=1, le=500),
+ 99     _user: User = Depends(get_current_user),
+100     session: Session = Depends(get_db_session),
+101 ) -> list[UsageAggregateOut]:
+102     rows = JournalRepository(session).list_usage_aggregates(
+103         cell_id=cell_id,
+104         period_date=period_date,
+105         limit=limit,
+106     )
+107     return [
+108         UsageAggregateOut(
+109             id=r.id,
+110             cell_id=r.cell_id,
+111             period_date=r.period_date,
+112             period_hour=r.period_hour,
+113             occupancy_rate_pct=r.occupancy_rate_pct,
+114             idle_booking_ratio_pct=r.idle_booking_ratio_pct,
+115             space_utilization_pct=r.space_utilization_pct,
+116             turnover_count=r.turnover_count,
+117             avg_duration_sec=r.avg_duration_sec,
+118             discrepancy_count=r.discrepancy_count,
+119         )
+120         for r in rows
+121     ]
+122 
+123 @journals_router.get(
+124     "/discrepancies",
+125     response_model=list[DiscrepancyOut],
+126     summary="Журнал виявлених розбіжностей (читання у ЛР2)",
+127 )
+128 def list_discrepancies(
+129     cell_id: UUID | None = Query(default=None),
+130     disc_status: str | None = Query(default=None, alias="status"),
+131     limit: int = Query(default=100, ge=1, le=500),
+132     _user: User = Depends(get_current_user),
+133     ctx: RequestContext = Depends(get_request_context),
+134     session: Session = Depends(get_db_session),
+135 ) -> list[DiscrepancyOut]:
+136     rows = JournalRepository(session).list_discrepancies(
+137         cell_id=cell_id,
+138         status=disc_status,
+139         limit=limit,
+140     )
+141     return [to_discrepancy_out(row, ctx) for row in rows]
+142 
+143 @settings_router.get("", response_model=list[SystemSettingOut], summary="Перелік системних налаштувань")
+144 def list_system_settings(
+145     _admin: User = Depends(require_roles(UserRole.ADMIN.value, UserRole.LAB_MANAGER.value)),
+146     ctx: RequestContext = Depends(get_request_context),
+147     session: Session = Depends(get_db_session),
+148 ) -> list[SystemSettingOut]:
+149     rows = SettingsRepository(session).list_all_settings()
+150     return [to_setting_out(row, ctx) for row in rows]
+151 
+152 @settings_router.put(
+153     "/{setting_key}",
+154     response_model=SystemSettingOut,
+155     summary="Оновлення значення системного параметра (ADMIN)",
+156 )
+157 def update_system_setting(
+158     setting_key: str,
+159     payload: SystemSettingUpdateRequest,
+160     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+161     ctx: RequestContext = Depends(get_request_context),
+162     session: Session = Depends(get_db_session),
+163 ) -> SystemSettingOut:
+164     repo = SettingsRepository(session)
+165     setting = repo.get_by_key(setting_key)
+166     if setting is None:
+167         raise EntityNotFoundError(detail=setting_key)
+168     setting.value_json = payload.value_json
+169     if payload.category is not None:
+170         setting.category = payload.category
+171     if payload.description_uk is not None:
+172         setting.description_uk = payload.description_uk
+173     setting.updated_by_id = admin_user.id
+174     repo.record_audit_event(
+175         action_type=AuditActionType.SETTING_UPDATED.value,
+176         target_entity=f"setting:{setting.key}",
+177         actor_user_id=admin_user.id,
+178         details_json=payload.value_json,
+179     )
+180     repo.commit_changes(setting)
+181     return to_setting_out(setting, ctx)
+182 
+183 @health_router.get("/health", summary="Перевірка стану API та підключення до PostgreSQL")
+184 def health_check(session: Session = Depends(get_db_session)) -> dict:
+185     session.execute(text("SELECT 1"))
+186     return {
+187         "status": "ok",
+188         "database": "connected",
+189         "timestamp_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+190     }
+191 
+192 @ws_router.websocket("/ws/v1/racks/{rack_key}/live")
+193 async def rack_live_websocket(websocket: WebSocket, rack_key: str) -> None:
+194     await ws_manager.connect(rack_key, websocket)
+195     try:
+196         while True:
+197             await websocket.receive_text()
+198     except WebSocketDisconnect:
+199         ws_manager.disconnect(rack_key, websocket)
+
+
+Лістинг Б.4 — Менеджер живих WebSocket-підключень (app/services/ws_manager.py):
+  1 from collections import defaultdict
+  2 import logging
+  3 from fastapi import WebSocket
+  4 
+  5 logger = logging.getLogger("smartrack.ws")
+  6 
+  7 class WebSocketConnectionManager:
+  8 
+  9     def __init__(self) -> None:
+ 10         self._connections: dict[str, set[WebSocket]] = defaultdict(set)
+ 11 
+ 12     async def connect(self, rack_key: str, websocket: WebSocket) -> None:
+ 13         await websocket.accept()
+ 14         self._connections[rack_key].add(websocket)
+ 15 
+ 16     def disconnect(self, rack_key: str, websocket: WebSocket) -> None:
+ 17         if rack_key in self._connections:
+ 18             self._connections[rack_key].discard(websocket)
+ 19             if not self._connections[rack_key]:
+ 20                 del self._connections[rack_key]
+ 21 
+ 22     async def broadcast(self, rack_keys: list[str], event_payload: dict) -> None:
+ 23         stale: list[tuple[str, WebSocket]] = []
+ 24         for key in rack_keys:
+ 25             for ws in list(self._connections.get(key, set())):
+ 26                 try:
+ 27                     await ws.send_json(event_payload)
+ 28                 except Exception as exc:
+ 29                     logger.warning("Помилка надсилання WebSocket-події клієнту: %s", exc)
+ 30                     stale.append((key, ws))
+ 31         for key, ws in stale:
+ 32             self.disconnect(key, ws)
+ 33 
+ 34 ws_manager = WebSocketConnectionManager()
+
+
+================================================================================
+ДОДАТОК В
+================================================================================
+Фрагмент специфікації прикладного програмного інтерфейсу у форматі OpenAPI 3.1 (docs/api/openapi.json, рядки 1–120).
+
+Лістинг В.1 — Початок специфікації OpenAPI 3.1 (docs/api/openapi.json):
+  1 {
+  2   "openapi": "3.1.0",
+  3   "info": {
+  4     "title": "SmartRack Server API",
+  5     "description": "Програмна система для обліку зайнятості комірок за даними датчиків відстані (Лабораторна робота №2, ХНУРЕ, ПЗПІ-24-2).",
+  6     "version": "1.0.0"
+  7   },
+  8   "paths": {
+  9     "/api/v1/health": {
+ 10       "get": {
+ 11         "tags": [
+ 12           "Стан системи (Health)"
+ 13         ],
+ 14         "summary": "Перевірка стану API та підключення до PostgreSQL",
+ 15         "operationId": "health_check_api_v1_health_get",
+ 16         "responses": {
+ 17           "200": {
+ 18             "description": "Successful Response",
+ 19             "content": {
+ 20               "application/json": {
+ 21                 "schema": {
+ 22                   "additionalProperties": true,
+ 23                   "type": "object",
+ 24                   "title": "Response Health Check Api V1 Health Get"
+ 25                 }
+ 26               }
+ 27             }
+ 28           }
+ 29         }
+ 30       }
+ 31     },
+ 32     "/api/v1/auth/register": {
+ 33       "post": {
+ 34         "tags": [
+ 35           "Автентифікація (Auth)"
+ 36         ],
+ 37         "summary": "Реєстрація нового користувача",
+ 38         "operationId": "register_user_api_v1_auth_register_post",
+ 39         "security": [
+ 40           {
+ 41             "HTTPBearer": []
+ 42           }
+ 43         ],
+ 44         "parameters": [
+ 45           {
+ 46             "name": "Accept-Language",
+ 47             "in": "header",
+ 48             "required": false,
+ 49             "schema": {
+ 50               "anyOf": [
+ 51                 {
+ 52                   "type": "string"
+ 53                 },
+ 54                 {
+ 55                   "type": "null"
+ 56                 }
+ 57               ],
+ 58               "title": "Accept-Language"
+ 59             }
+ 60           },
+ 61           {
+ 62             "name": "X-Unit-System",
+ 63             "in": "header",
+ 64             "required": false,
+ 65             "schema": {
+ 66               "anyOf": [
+ 67                 {
+ 68                   "type": "string"
+ 69                 },
+ 70                 {
+ 71                   "type": "null"
+ 72                 }
+ 73               ],
+ 74               "title": "X-Unit-System"
+ 75             }
+ 76           },
+ 77           {
+ 78             "name": "X-Timezone",
+ 79             "in": "header",
+ 80             "required": false,
+ 81             "schema": {
+ 82               "anyOf": [
+ 83                 {
+ 84                   "type": "string"
+ 85                 },
+ 86                 {
+ 87                   "type": "null"
+ 88                 }
+ 89               ],
+ 90               "title": "X-Timezone"
+ 91             }
+ 92           }
+ 93         ],
+ 94         "requestBody": {
+ 95           "required": true,
+ 96           "content": {
+ 97             "application/json": {
+ 98               "schema": {
+ 99                 "$ref": "#/components/schemas/UserRegisterRequest"
+100               }
+101             }
+102           }
+103         },
+104         "responses": {
+105           "201": {
+106             "description": "Successful Response",
+107             "content": {
+108               "application/json": {
+109                 "schema": {
+110                   "$ref": "#/components/schemas/UserOut"
+111                 }
+112               }
+113             }
+114           },
+115           "422": {
+116             "description": "Validation Error",
+117             "content": {
+118               "application/json": {
+119                 "schema": {
+120                   "$ref": "#/components/schemas/HTTPValidationError"

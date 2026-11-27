@@ -1,0 +1,55 @@
+@startuml uml_use_case_server
+!pragma layout smetana
+left to right direction
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "DejaVu Sans"
+skinparam shadowing false
+
+title UML-діаграма прецедентів серверної частини системи SmartRack
+
+actor "Користувач\n(Студент / Лаборант)" as Member
+actor "Менеджер\nлабораторії" as Manager
+actor "Інженер\nобслуговування" as Tech
+actor "Адміністратор\nсистеми" as Admin
+actor "IoT-контролер\nстелажа (ESP32)" as ESP
+
+rectangle "Серверна частина системи SmartRack (API та БД)" {
+    usecase "UC-1. Реєстрація та вхід\nдо системи (JWT)" as UC1
+    usecase "UC-2. Перегляд 2D-схеми\nстелажа та каталогу" as UC2
+    usecase "UC-3. Бронювання комірки\nз перевіркою габаритів" as UC3
+    usecase "UC-4. Пошук комірки за QR\nта підтвердження розміщення" as UC4
+    usecase "UC-5. Експорт і знеособлення\nперсональних даних (GDPR)" as UC5
+    usecase "UC-6. Керування стелажами\nта каталогом предметів" as UC6
+    usecase "UC-7. Синхронізація параметрів\nBLE-калібрування" as UC7
+    usecase "UC-8. Керування користувачами\nта системними налаштуваннями" as UC8
+    usecase "UC-9. Передача потокових вимірів\nта пакетів з офлайн-буфера" as UC9
+    usecase "UC-10. Валідація JWT /\nX-Device-Token" as UC10
+    usecase "UC-11. WebSocket-сповіщення\nпро зміну стану комірки" as UC11
+}
+
+Member --> UC1
+Member --> UC2
+Member --> UC3
+Member --> UC4
+Member --> UC5
+
+Manager --> UC2
+Manager --> UC6
+Manager --> UC3
+
+Tech --> UC4
+Tech --> UC7
+
+Admin --> UC6
+Admin --> UC8
+
+ESP --> UC9
+
+UC3 ..> UC10 : "<<include>>"
+UC4 ..> UC10 : "<<include>>"
+UC6 ..> UC10 : "<<include>>"
+UC7 ..> UC10 : "<<include>>"
+UC8 ..> UC10 : "<<include>>"
+UC9 ..> UC10 : "<<include>>"
+UC11 ..> UC9 : "<<extend>>"
+@enduml

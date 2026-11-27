@@ -1,0 +1,34 @@
+@startuml component_architecture
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam componentStyle rectangle
+skinparam defaultFontName "DejaVu Sans"
+skinparam shadowing false
+
+title Будова програмної системи SmartRack (Лабораторна робота №2)
+
+package "Клієнтський рівень" {
+    component "IoT-контролер стелажа\n(ESP32 + ToF VL53L0X + BLE)" as ESP
+    component "Мобільний клієнт\n(Android / Kotlin / QR + BLE)" as ANDROID
+    component "Вебклієнт\n(React SPA + TypeScript)" as WEB
+}
+
+package "Серверна частина SmartRack (Python 3.11 / FastAPI)" {
+    component "Проміжний шар та безпека\n(JWT, X-Device-Token, i18n uk/en, mm/in, Try-Catch)" as MW
+    component "Шар прикладного інтерфейсу (API)\n(REST /api/v1/* + WebSocket /ws/v1/racks/{id}/live)" as API
+    component "Шар прикладних сервісів (CQS)\n(AuthService, RackService, CellService,\nBookingService, TelemetryService)" as SVC
+    component "Шар доступу до даних (ORM)\n(SQLAlchemy 2.0 + BaseRepository + Репозиторії)" as REPO
+}
+
+database "СКБД PostgreSQL 16 (Docker)\n13 реляційних таблиць" as DB
+
+ESP --> MW : "HTTP POST (Stream / Batch)\nX-Device-Token"
+ANDROID --> MW : "HTTPS REST (QR, BLE-калібрування,\nпідтвердження)"
+WEB <--> MW : "HTTPS REST + WebSocket\n(2D-схема, бронювання, журнали)"
+ANDROID <..> ESP : "BLE GATT\n(Калібрування)"
+
+MW --> API
+API --> SVC
+SVC --> REPO
+REPO <--> DB : "SQLAlchemy 2.0\nACID-транзакції"
+@enduml
