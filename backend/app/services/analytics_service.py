@@ -307,7 +307,8 @@ class AnalyticsService:
             limit=limit,
         )
         buf = io.StringIO()
-        writer = csv.writer(buf)
+        delimiter = ";" if ctx.locale == "uk" else ","
+        writer = csv.writer(buf, delimiter=delimiter)
         if ctx.locale == "uk":
             writer.writerow(
                 [

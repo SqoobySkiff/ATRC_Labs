@@ -441,7 +441,9 @@ def test_mathematical_analytics_recompute_summary_and_csv_export(
         headers={**admin_hdr, "Accept-Language": "uk"},
     )
     assert csv_resp.status_code == 200
-    assert "text/csv" in csv_resp.headers["content-type"]
+    assert "application/csv" in csv_resp.headers["content-type"]
+    assert csv_resp.content.startswith(b"\xef\xbb\xbf")
     csv_text = csv_resp.content.decode("utf-8-sig")
     assert "Зайнятість (%)" in csv_text
+    assert ";" in csv_text
     assert "50.00" in csv_text

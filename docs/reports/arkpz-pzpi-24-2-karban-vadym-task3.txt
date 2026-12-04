@@ -474,53 +474,54 @@ tests/test_repositories.py::test_item_repository_active_lookup PASSED    [100%]
 307             limit=limit,
 308         )
 309         buf = io.StringIO()
-310         writer = csv.writer(buf)
-311         if ctx.locale == "uk":
-312             writer.writerow(
-313                 [
-314                     "ID",
-315                     "ID комірки",
-316                     "Дата",
-317                     "Година (UTC)",
-318                     "Зайнятість (%)",
-319                     "Простій бронювань (%)",
-320                     "Використання висоти (%)",
-321                     "Оборотність",
-322                     "Сер. тривалість (с)",
-323                     "Розбіжності",
-324                 ]
-325             )
-326         else:
-327             writer.writerow(
-328                 [
-329                     "ID",
-330                     "Cell ID",
-331                     "Period Date",
-332                     "Hour (UTC)",
-333                     "Occupancy Rate (%)",
-334                     "Idle Booking Ratio (%)",
-335                     "Space Utilization (%)",
-336                     "Turnover Count",
-337                     "Avg Duration (sec)",
-338                     "Discrepancies",
-339                 ]
-340             )
-341         for r in rows:
-342             writer.writerow(
-343                 [
-344                     str(r.id),
-345                     str(r.cell_id),
-346                     r.period_date.isoformat(),
-347                     "" if r.period_hour is None else str(r.period_hour),
-348                     f"{r.occupancy_rate_pct:.2f}",
-349                     f"{r.idle_booking_ratio_pct:.2f}",
-350                     f"{r.space_utilization_pct:.2f}",
-351                     str(r.turnover_count),
-352                     str(r.avg_duration_sec),
-353                     str(r.discrepancy_count),
-354                 ]
-355             )
-356         return "\ufeff" + buf.getvalue()
+310         delimiter = ";" if ctx.locale == "uk" else ","
+311         writer = csv.writer(buf, delimiter=delimiter)
+312         if ctx.locale == "uk":
+313             writer.writerow(
+314                 [
+315                     "ID",
+316                     "ID комірки",
+317                     "Дата",
+318                     "Година (UTC)",
+319                     "Зайнятість (%)",
+320                     "Простій бронювань (%)",
+321                     "Використання висоти (%)",
+322                     "Оборотність",
+323                     "Сер. тривалість (с)",
+324                     "Розбіжності",
+325                 ]
+326             )
+327         else:
+328             writer.writerow(
+329                 [
+330                     "ID",
+331                     "Cell ID",
+332                     "Period Date",
+333                     "Hour (UTC)",
+334                     "Occupancy Rate (%)",
+335                     "Idle Booking Ratio (%)",
+336                     "Space Utilization (%)",
+337                     "Turnover Count",
+338                     "Avg Duration (sec)",
+339                     "Discrepancies",
+340                 ]
+341             )
+342         for r in rows:
+343             writer.writerow(
+344                 [
+345                     str(r.id),
+346                     str(r.cell_id),
+347                     r.period_date.isoformat(),
+348                     "" if r.period_hour is None else str(r.period_hour),
+349                     f"{r.occupancy_rate_pct:.2f}",
+350                     f"{r.idle_booking_ratio_pct:.2f}",
+351                     f"{r.space_utilization_pct:.2f}",
+352                     str(r.turnover_count),
+353                     str(r.avg_duration_sec),
+354                     str(r.discrepancy_count),
+355                 ]
+356             )
+357         return "\ufeff" + buf.getvalue()
 
 
 Лістинг А.2 — AI-діагностика аномалій із Privacy-by-Design та fallback (app/services/diagnostic_service.py):
