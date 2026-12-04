@@ -4,7 +4,8 @@ import logging
 import math
 from typing import Any
 
-import httpx
+from google import genai
+from pydantic import BaseModel, Field
 
 from app.core.config import settings
 from app.models.enums import DiscrepancyRuleCode
@@ -14,6 +15,24 @@ logger = logging.getLogger("smartrack.diagnostics")
 _FORBIDDEN_PII_KEYS: frozenset[str] = frozenset(
     {"email", "full_name", "password", "password_hash", "phone", "token", "access_token"}
 )
+
+class _SuggestedFixSchema(BaseModel):
+
+    action: str = Field(description="Machine-actionable resolution code in UPPER_SNAKE_CASE.")
+    booking_id: str | None = None
+    from_cell_id: str | None = None
+    from_cell_code: str | None = None
+    to_cell_id: str | None = None
+    to_cell_code: str | None = None
+    cell_code: str | None = None
+
+class _GeminiDiagnosisSchema(BaseModel):
+
+    root_cause: str = Field(description="Short UPPER_SNAKE_CASE root cause identifier.")
+    confidence: float = Field(ge=0.0, le=1.0, description="Diagnostic confidence in range 0..1.")
+    explanation_uk: str = Field(description="Concise technical root-cause explanation in Ukrainian.")
+    recommendation_uk: str = Field(description="Concise operator recommendation in Ukrainian.")
+    suggested_fix: _SuggestedFixSchema
 
 @dataclass
 class DiagnosticResult:
@@ -36,43 +55,40 @@ class GeminiDiagnosticClient:
         if not self._api_key:
             return None
 
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self._model}:generateContent?key={self._api_key}"
-        )
         prompt_text = (
             "You are the SmartRack IoT discrepancy diagnostics engine. "
-            "Analyze the anonymized compartment telemetry snapshot and return strict JSON with keys: "
-            "root_cause (UPPER_SNAKE_CASE string), confidence (float 0..1), "
-            "explanation_uk (concise Ukrainian technical explanation), "
-            "recommendation_uk (concise Ukrainian operator recommendation), "
-            "suggested_fix (JSON object with key 'action'). "
+            "Analyze the anonymized compartment telemetry snapshot and identify the most likely operational root cause, "
+            "provide a concise Ukrainian technical explanation and actionable recommendation, and output a structured fix. "
             f"Rule: {rule_code}. Snapshot: {json.dumps(anonymized_context, ensure_ascii=False)}"
         )
-        body = {
-            "contents": [{"parts": [{"text": prompt_text}]}],
-            "generationConfig": {
-                "temperature": 0.1,
-                "responseMimeType": "application/json",
-            },
-        }
         try:
-            with httpx.Client(timeout=self._timeout_sec) as client:
-                resp = client.post(url, json=body)
-                resp.raise_for_status()
-                raw_data = resp.json()
-            text_out = raw_data["candidates"][0]["content"]["parts"][0]["text"]
-            parsed = json.loads(text_out)
-            confidence = max(0.0, min(1.0, float(parsed.get("confidence", 0.85))))
-            suggested = parsed.get("suggested_fix")
-            if not isinstance(suggested, dict):
-                suggested = {"action": "INSPECT_CELL"}
+            client = genai.Client(api_key=self._api_key)
+            interaction = client.interactions.create(
+                model=self._model,
+                input=prompt_text,
+                store=False,
+                timeout=self._timeout_sec,
+                generation_config={
+                    "thinking_level": "low",
+                    "max_output_tokens": 32768,
+                },
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": _GeminiDiagnosisSchema.model_json_schema(),
+                },
+            )
+            raw_text = interaction.output_text
+            if not raw_text:
+                return None
+            parsed = _GeminiDiagnosisSchema.model_validate_json(raw_text)
+            fix_dict = {k: v for k, v in parsed.suggested_fix.model_dump().items() if v is not None}
             return DiagnosticResult(
-                root_cause=str(parsed.get("root_cause", rule_code))[:64],
-                confidence=round(confidence, 3),
-                explanation_uk=str(parsed.get("explanation_uk", "")),
-                recommendation_uk=str(parsed.get("recommendation_uk", "")),
-                suggested_fix=suggested,
+                root_cause=parsed.root_cause[:64],
+                confidence=round(parsed.confidence, 3),
+                explanation_uk=parsed.explanation_uk,
+                recommendation_uk=parsed.recommendation_uk,
+                suggested_fix=fix_dict,
                 provider=f"gemini:{self._model}",
             )
         except Exception as exc:

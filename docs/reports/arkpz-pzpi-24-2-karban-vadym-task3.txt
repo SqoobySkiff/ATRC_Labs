@@ -39,7 +39,7 @@ DISC_05_NO_SHOW | LOW | Статус ACTIVE > 15 хв після start_time, к�
 DISC_06_DIMENSION_MISMATCH | MEDIUM / HIGH | Комірка OCCUPIED і |h_виміряне - H_очікуване| > ΔH | VERIFY_ITEM_IDENTITY
 DISC_07_OVERSTAY | MEDIUM | Час end_time сплив (> 60 с), але фізично OCCUPIED | FORCE_CHECKOUT / EXTEND
 
-Особливе місце посідає просторово-часове правило DISC_03_NEIGHBOR_SWAP: для порожньої заброньованої комірки X репозиторій DiscrepancyRepository виконує пошук суміжних комірок стелажа за манхеттенською відстанню |r_X - r_Y| + |c_X - c_Y| = 1. Якщо сусідня вільна комірка Y перейшла у стан OCCUPIED у часовому вікні ±90 с, модуль DiagnosticService (додаток А, файл app/services/diagnostic_service.py) виконує санітизацію контексту (вилучення будь-яких персональних даних відповідно до ст. 5 та 25 GDPR) і запускає діагностику через REST API Google Gemini (таймаут 5 с, структурований JSON). За відсутності зовнішнього ключа або мережевого збою автоматично активується детермінований fallback-аналізатор, який обчислює ймовірнісну впевненість за гаусовою функцією близькості виміряної висоти до еталонної та експоненційним загасанням за часом, формуючи пояснення українською мовою та дію REASSIGN_BOOKING. Під час розв'язання інциденту (POST /api/v1/discrepancies/{id}/resolve із apply_suggested_fix=true) сервер атомарно переносить бронювання на сусідню комірку та синхронізує статуси обох комірок.
+Особливе місце посідає просторово-часове правило DISC_03_NEIGHBOR_SWAP: для порожньої заброньованої комірки X репозиторій DiscrepancyRepository виконує пошук суміжних комірок стелажа за манхеттенською відстанню |r_X - r_Y| + |c_X - c_Y| = 1. Якщо сусідня вільна комірка Y перейшла у стан OCCUPIED у часовому вікні ±90 с, модуль DiagnosticService (додаток А, файл app/services/diagnostic_service.py) виконує санітизацію контексту (вилучення будь-яких персональних даних відповідно до ст. 5 та 25 GDPR) і запускає діагностику через Google Gemini Interactions API (модель gemini-4-hydrogen, SDK google-genai, без збереження історії store=False, thinking_level=low, таймаут 15 с, структурований JSON-вивід). За відсутності зовнішнього ключа або мережевого збою автоматично активується детермінований fallback-аналізатор, який обчислює ймовірнісну впевненість за гаусовою функцією близькості виміряної висоти до еталонної та експоненційним загасанням за часом, формуючи пояснення українською мовою та дію REASSIGN_BOOKING. Під час розв'язання інциденту (POST /api/v1/discrepancies/{id}/resolve із apply_suggested_fix=true) сервер атомарно переносить бронювання на сусідню комірку та синхронізує статуси обох комірок.
 
 3.2.3 Математичні методи аналітики використання та стабільності датчиків
 У сервісі AnalyticsService (додаток А, файл app/services/analytics_service.py) реалізовано алгоритми інтегрального обчислення погодинних і добових метрик для таблиці usage_aggregates:
@@ -124,45 +124,40 @@ GET / POST | /api/v1/admin/certificates/* | ADMIN | Випуск, монітор
 
 
 3.2.5 Перевірка працездатності бізнес-логіки та функцій адміністрування
-Після застосування другої міграції Alembic (b7e3c91a2d44_add_managed_certificates) та оновлення специфікації OpenAPI (docs/api/openapi.json, 49 шляхів REST API) виконано повний набір модульних та інтеграційних тестів pytest проти реальної СКБД PostgreSQL 16 (smartrack_test). Нові тестові модулі tests/test_business_logic.py та tests/test_admin.py перевіряють усі 7 правил DISC_01–DISC_07, one-click перепризначення сусідньої комірки, санітизацію PII, математичну точність розрахунків OR = 50%, IBR = 50%, SVU = 50%, CSV-експорт, RBAC-захист, dry-run і виконання purge, перевірку SHA-256 при імпорті/відновленні та повний цикл X.509-сертифікатів. Результат виконання всіх 18 тестів наведено нижче:
+Після застосування другої міграції Alembic (b7e3c91a2d44_add_managed_certificates) та оновлення специфікації OpenAPI (docs/api/openapi.json, 49 шляхів REST API) виконано повний набір модульних та інтеграційних тестів pytest проти реальної СКБД PostgreSQL 16 (smartrack_test). Нові тестові модулі tests/test_business_logic.py та tests/test_admin.py перевіряють усі 7 правил DISC_01–DISC_07, one-click перепризначення сусідньої комірки, санітизацію PII, математичну точність розрахунків OR = 50%, IBR = 50%, SVU = 50%, CSV-експорт, RBAC-захист, dry-run і виконання purge, перевірку SHA-256 при імпорті/відновленні та повний цикл X.509-сертифікатів. Результат виконання всіх 19 тестів наведено нижче:
 ============================= test session starts =============================
 platform win32 -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\lab2_report\.venv\Scripts\python.exe
 cachedir: .pytest_cache
 rootdir: C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\arkpz-pzpi-24-2-karban-vadym\backend
 plugins: anyio-4.16.0
-collecting ... collected 18 items
+collecting ... collected 19 items
 
 tests/test_admin.py::test_admin_user_lifecycle_rbac_and_audit_logs PASSED [  5%]
-tests/test_admin.py::test_admin_retention_purge_dry_run_and_execute PASSED [ 11%]
-tests/test_admin.py::test_admin_backup_export_import_and_checksum_validation PASSED [ 16%]
-tests/test_admin.py::test_admin_x509_certificates_issue_rotate_and_revoke PASSED [ 22%]
-tests/test_api.py::test_health_and_auth_rbac PASSED                      [ 27%]
-tests/test_api.py::test_rack_creation_scheme_and_qr_lookup PASSED        [ 33%]
-tests/test_api.py::test_ble_calibration_and_audit_logs PASSED            [ 38%]
-tests/test_api.py::test_booking_validation_conflict_and_placement_confirm PASSED [ 44%]
-tests/test_api.py::test_stream_batch_and_websocket_live_push PASSED      [ 50%]
-tests/test_api.py::test_i18n_units_collation_and_gdpr_lifecycle PASSED   [ 55%]
-tests/test_business_logic.py::test_discrepancy_rules_evaluate_and_one_click_neighbor_swap PASSED [ 61%]
-tests/test_business_logic.py::test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay PASSED [ 66%]
-tests/test_business_logic.py::test_diagnostic_service_strips_pii PASSED  [ 72%]
-tests/test_business_logic.py::test_mathematical_analytics_recompute_summary_and_csv_export PASSED [ 77%]
-tests/test_repositories.py::test_user_repository_duplicate_email_triggers_rollback PASSED [ 83%]
-tests/test_repositories.py::test_rack_and_cell_repository_queries PASSED [ 88%]
+tests/test_admin.py::test_admin_retention_purge_dry_run_and_execute PASSED [ 10%]
+tests/test_admin.py::test_admin_backup_export_import_and_checksum_validation PASSED [ 15%]
+tests/test_admin.py::test_admin_x509_certificates_issue_rotate_and_revoke PASSED [ 21%]
+tests/test_api.py::test_health_and_auth_rbac PASSED                      [ 26%]
+tests/test_api.py::test_rack_creation_scheme_and_qr_lookup PASSED        [ 31%]
+tests/test_api.py::test_ble_calibration_and_audit_logs PASSED            [ 36%]
+tests/test_api.py::test_booking_validation_conflict_and_placement_confirm PASSED [ 42%]
+tests/test_api.py::test_stream_batch_and_websocket_live_push PASSED      [ 47%]
+tests/test_api.py::test_i18n_units_collation_and_gdpr_lifecycle PASSED   [ 52%]
+tests/test_business_logic.py::test_discrepancy_rules_evaluate_and_one_click_neighbor_swap PASSED [ 57%]
+tests/test_business_logic.py::test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay PASSED [ 63%]
+tests/test_business_logic.py::test_diagnostic_service_strips_pii PASSED  [ 68%]
+tests/test_business_logic.py::test_gemini_diagnostic_client_interactions_api PASSED [ 73%]
+tests/test_business_logic.py::test_mathematical_analytics_recompute_summary_and_csv_export PASSED [ 78%]
+tests/test_repositories.py::test_user_repository_duplicate_email_triggers_rollback PASSED [ 84%]
+tests/test_repositories.py::test_rack_and_cell_repository_queries PASSED [ 89%]
 tests/test_repositories.py::test_telemetry_repository_batch_deduplication PASSED [ 94%]
 tests/test_repositories.py::test_item_repository_active_lookup PASSED    [100%]
 
-============================== warnings summary ===============================
-..\..\lab2_report\.venv\Lib\site-packages\fastapi\testclient.py:1
-  C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\lab2_report\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
-    from starlette.testclient import TestClient as TestClient  # noqa
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-================== 18 passed, 1 warning in 68.89s (0:01:08) ===================
+============================= 19 passed in 25.44s =============================
 
 
 3.3 Висновки
 У ході виконання лабораторної роботи №3 розроблено й інтегровано повний шар бізнес-логіки та адміністрування серверної частини системи SmartRack. Побудовано UML-діаграми діяльності та взаємодії, реалізовано рушій виявлення 7 типів розбіжностей (DISC_01–DISC_07) із просторово-часовою кореляцією та автоматичним виконанням коригувальних дій, модуль AI-діагностики (Google Gemini із детермінованим fallback та нульовим витоком PII), а також математичний модуль інтегральної аналітики використання, статистики шуму датчиків і CSV-експорту.
-На рівні системного адміністрування реалізовано рольове керування користувачами, політику утримання даних, резервне копіювання, експорт і транзакційний імпорт із контролем цілісності SHA-256, а також повноцінне управління X.509-сертифікатами через нову міграцію Alembic (таблиця certificates). Працездатність усіх 49 шляхів API, бізнес-алгоритмів та адміністративних операцій підтверджено успішним проходженням усіх 18 автоматизованих тестів pytest на PostgreSQL 16.
+На рівні системного адміністрування реалізовано рольове керування користувачами, політику утримання даних, резервне копіювання, експорт і транзакційний імпорт із контролем цілісності SHA-256, а також повноцінне управління X.509-сертифікатами через нову міграцію Alembic (таблиця certificates). Працездатність усіх 49 шляхів API, бізнес-алгоритмів та адміністративних операцій підтверджено успішним проходженням усіх 19 автоматизованих тестів pytest на PostgreSQL 16.
 
 ================================================================================
 ДОДАТОК А
@@ -535,270 +530,286 @@ tests/test_repositories.py::test_item_repository_active_lookup PASSED    [100%]
   4 import math
   5 from typing import Any
   6 
-  7 import httpx
-  8 
-  9 from app.core.config import settings
- 10 from app.models.enums import DiscrepancyRuleCode
- 11 
- 12 logger = logging.getLogger("smartrack.diagnostics")
- 13 
- 14 _FORBIDDEN_PII_KEYS: frozenset[str] = frozenset(
- 15     {"email", "full_name", "password", "password_hash", "phone", "token", "access_token"}
- 16 )
- 17 
- 18 @dataclass
- 19 class DiagnosticResult:
+  7 from google import genai
+  8 from pydantic import BaseModel, Field
+  9 
+ 10 from app.core.config import settings
+ 11 from app.models.enums import DiscrepancyRuleCode
+ 12 
+ 13 logger = logging.getLogger("smartrack.diagnostics")
+ 14 
+ 15 _FORBIDDEN_PII_KEYS: frozenset[str] = frozenset(
+ 16     {"email", "full_name", "password", "password_hash", "phone", "token", "access_token"}
+ 17 )
+ 18 
+ 19 class _SuggestedFixSchema(BaseModel):
  20 
- 21     root_cause: str
- 22     confidence: float
- 23     explanation_uk: str
- 24     recommendation_uk: str
- 25     suggested_fix: dict[str, Any]
- 26     provider: str
- 27 
- 28 class GeminiDiagnosticClient:
- 29 
- 30     def __init__(self, api_key: str, model: str, timeout_sec: float) -> None:
- 31         self._api_key = api_key
- 32         self._model = model
- 33         self._timeout_sec = timeout_sec
- 34 
- 35     def analyze(self, rule_code: str, anonymized_context: dict[str, Any]) -> DiagnosticResult | None:
- 36         if not self._api_key:
- 37             return None
- 38 
- 39         url = (
- 40             f"https://generativelanguage.googleapis.com/v1beta/models/"
- 41             f"{self._model}:generateContent?key={self._api_key}"
- 42         )
- 43         prompt_text = (
- 44             "You are the SmartRack IoT discrepancy diagnostics engine. "
- 45             "Analyze the anonymized compartment telemetry snapshot and return strict JSON with keys: "
- 46             "root_cause (UPPER_SNAKE_CASE string), confidence (float 0..1), "
- 47             "explanation_uk (concise Ukrainian technical explanation), "
- 48             "recommendation_uk (concise Ukrainian operator recommendation), "
- 49             "suggested_fix (JSON object with key 'action'). "
- 50             f"Rule: {rule_code}. Snapshot: {json.dumps(anonymized_context, ensure_ascii=False)}"
- 51         )
- 52         body = {
- 53             "contents": [{"parts": [{"text": prompt_text}]}],
- 54             "generationConfig": {
- 55                 "temperature": 0.1,
- 56                 "responseMimeType": "application/json",
- 57             },
- 58         }
- 59         try:
- 60             with httpx.Client(timeout=self._timeout_sec) as client:
- 61                 resp = client.post(url, json=body)
- 62                 resp.raise_for_status()
- 63                 raw_data = resp.json()
- 64             text_out = raw_data["candidates"][0]["content"]["parts"][0]["text"]
- 65             parsed = json.loads(text_out)
- 66             confidence = max(0.0, min(1.0, float(parsed.get("confidence", 0.85))))
- 67             suggested = parsed.get("suggested_fix")
- 68             if not isinstance(suggested, dict):
- 69                 suggested = {"action": "INSPECT_CELL"}
- 70             return DiagnosticResult(
- 71                 root_cause=str(parsed.get("root_cause", rule_code))[:64],
- 72                 confidence=round(confidence, 3),
- 73                 explanation_uk=str(parsed.get("explanation_uk", "")),
- 74                 recommendation_uk=str(parsed.get("recommendation_uk", "")),
- 75                 suggested_fix=suggested,
- 76                 provider=f"gemini:{self._model}",
- 77             )
- 78         except Exception as exc:
- 79             logger.warning("Fallback на детермінований аналізатор після помилки Gemini: %s", exc)
- 80             return None
- 81 
- 82 class DiagnosticService:
- 83 
- 84     def __init__(self) -> None:
- 85         self._gemini = GeminiDiagnosticClient(
- 86             api_key=settings.gemini_api_key,
- 87             model=settings.gemini_model,
- 88             timeout_sec=settings.gemini_timeout_sec,
- 89         )
- 90 
- 91     @classmethod
- 92     def sanitize_context(cls, data: Any) -> Any:
- 93         if isinstance(data, dict):
- 94             return {
- 95                 str(k): cls.sanitize_context(v)
- 96                 for k, v in data.items()
- 97                 if str(k).lower() not in _FORBIDDEN_PII_KEYS
- 98             }
- 99         if isinstance(data, list):
-100             return [cls.sanitize_context(item) for item in data]
-101         return data
-102 
-103     def diagnose(self, rule_code: str, raw_context: dict[str, Any]) -> DiagnosticResult:
-104         safe_context = self.sanitize_context(raw_context)
-105         llm_result = self._gemini.analyze(rule_code, safe_context)
-106         if llm_result is not None and llm_result.explanation_uk:
-107             return llm_result
-108         return self._deterministic_fallback(rule_code, safe_context)
-109 
-110     def _deterministic_fallback(self, rule_code: str, ctx: dict[str, Any]) -> DiagnosticResult:
-111         cell_code = str(ctx.get("cell_code", "?"))
-112         booking_id = ctx.get("booking_id")
-113         booked_by = str(ctx.get("booked_by_label", "користувач"))
-114 
-115         if rule_code == DiscrepancyRuleCode.DISC_01_CONFIRMED_EMPTY.value:
-116             elapsed = int(ctx.get("elapsed_sec", 0))
-117             return DiagnosticResult(
-118                 root_cause="FICTITIOUS_CHECKIN",
-119                 confidence=round(min(0.96, 0.82 + min(elapsed, 300) / 2000.0), 3),
-120                 explanation_uk=(
-121                     f"Комірка {cell_code} підтверджена як зайнята ({booked_by}), "
-122                     f"однак датчик фіксує порожній стан вже {elapsed} с."
-123                 ),
-124                 recommendation_uk=(
-125                     f"Перевірити фізичну наявність приладу в комірці {cell_code} або скасувати непідтверджене бронювання."
-126                 ),
-127                 suggested_fix={
-128                     "action": "VERIFY_OR_CANCEL_BOOKING",
-129                     "booking_id": booking_id,
-130                     "cell_code": cell_code,
-131                 },
-132                 provider="deterministic_fallback",
-133             )
-134 
-135         if rule_code == DiscrepancyRuleCode.DISC_02_UNBOOKED_OCCUPANCY.value:
-136             height_mm = int(ctx.get("estimated_height_mm", 0))
-137             elapsed = int(ctx.get("elapsed_sec", 0))
-138             return DiagnosticResult(
-139                 root_cause="UNREGISTERED_ITEM",
-140                 confidence=round(min(0.95, 0.80 + min(elapsed, 600) / 4000.0), 3),
-141                 explanation_uk=(
-142                     f"У вільній комірці {cell_code} виявлено незареєстрований предмет висотою ~{height_mm} мм "
-143                     f"без активного бронювання (тривалість {elapsed} с)."
-144                 ),
-145                 recommendation_uk=(
-146                     f"Оглянути вміст комірки {cell_code} та оформити бронювання або вилучити сторонній предмет."
-147                 ),
-148                 suggested_fix={"action": "INSPECT_CELL", "cell_code": cell_code},
-149                 provider="deterministic_fallback",
-150             )
-151 
-152         if rule_code == DiscrepancyRuleCode.DISC_03_NEIGHBOR_SWAP.value:
-153             neighbor_code = str(ctx.get("neighbor_cell_code", "?"))
-154             neighbor_id = ctx.get("neighbor_cell_id")
-155             expected_h = int(ctx.get("expected_height_mm", 0))
-156             neighbor_h = int(ctx.get("neighbor_height_mm", 0))
-157             tolerance = max(int(ctx.get("height_tolerance_mm", 20)), 20)
-158             delta_t = abs(float(ctx.get("time_delta_sec", 0.0)))
-159             height_similarity = (
-160                 math.exp(-((neighbor_h - expected_h) ** 2) / (2.0 * (tolerance**2)))
-161                 if expected_h > 0
-162                 else 0.85
-163             )
-164             time_factor = math.exp(-delta_t / 180.0)
-165             confidence = round(max(0.76, min(0.97, 0.65 + 0.22 * height_similarity + 0.10 * time_factor)), 3)
-166             return DiagnosticResult(
-167                 root_cause="ADJACENT_CELL_MISPLACEMENT",
-168                 confidence=confidence,
-169                 explanation_uk=(
-170                     f"Заброньована комірка {cell_code} залишилась порожньою, тоді як у сусідній вільній комірці "
-171                     f"{neighbor_code} з'явився предмет висотою {neighbor_h} мм (очікувано {expected_h} мм, Δt={int(delta_t)} с)."
-172                 ),
-173                 recommendation_uk=(
-174                     f"Перепризначити бронювання з комірки {cell_code} на сусідню комірку {neighbor_code} одним натисканням."
-175                 ),
-176                 suggested_fix={
-177                     "action": "REASSIGN_BOOKING",
-178                     "booking_id": booking_id,
-179                     "from_cell_id": ctx.get("cell_id"),
-180                     "from_cell_code": cell_code,
-181                     "to_cell_id": neighbor_id,
-182                     "to_cell_code": neighbor_code,
-183                 },
-184                 provider="deterministic_fallback",
-185             )
-186 
-187         if rule_code == DiscrepancyRuleCode.DISC_04_PREMATURE_REMOVAL.value:
-188             return DiagnosticResult(
-189                 root_cause="UNAUTHORIZED_REMOVAL",
-190                 confidence=0.91,
-191                 explanation_uk=(
-192                     f"Із підтвердженої комірки {cell_code} ({booked_by}) фізично вилучено предмет "
-193                     f"до завершення бронювання без підтвердження видачі."
-194                 ),
-195                 recommendation_uk=(
-196                     f"Зв'язатися з користувачем {booked_by} або виконати примусове закриття бронювання."
-197                 ),
-198                 suggested_fix={
-199                     "action": "FORCE_CHECKOUT",
-200                     "booking_id": booking_id,
-201                     "cell_code": cell_code,
-202                 },
-203                 provider="deterministic_fallback",
-204             )
-205 
-206         if rule_code == DiscrepancyRuleCode.DISC_05_NO_SHOW.value:
-207             elapsed_min = int(ctx.get("elapsed_minutes", 15))
-208             return DiagnosticResult(
-209                 root_cause="RESERVATION_NO_SHOW",
-210                 confidence=0.93,
-211                 explanation_uk=(
-212                     f"Бронювання комірки {cell_code} ({booked_by}) не використано впродовж {elapsed_min} хв "
-213                     f"від часу початку, комірка залишається порожньою."
-214                 ),
-215                 recommendation_uk=(
-216                     f"Перевести бронювання у статус EXPIRED та звільнити комірку {cell_code} для інших користувачів."
-217                 ),
-218                 suggested_fix={
-219                     "action": "MARK_NO_SHOW_EXPIRED",
-220                     "booking_id": booking_id,
-221                     "cell_code": cell_code,
-222                 },
-223                 provider="deterministic_fallback",
-224             )
-225 
-226         if rule_code == DiscrepancyRuleCode.DISC_06_DIMENSION_MISMATCH.value:
-227             measured_h = int(ctx.get("estimated_height_mm", 0))
-228             expected_h = int(ctx.get("expected_height_mm", 0))
-229             tolerance = max(int(ctx.get("height_tolerance_mm", 15)), 1)
-230             deviation = abs(measured_h - expected_h)
-231             ratio = deviation / float(tolerance)
-232             confidence = round(min(0.98, 0.75 + 0.08 * min(ratio, 2.8)), 3)
-233             return DiagnosticResult(
-234                 root_cause="WRONG_ITEM_DIMENSION",
-235                 confidence=confidence,
-236                 explanation_uk=(
-237                     f"У комірці {cell_code} виміряна висота предмета ({measured_h} мм) відхиляється від еталонної "
-238                     f"({expected_h} ± {tolerance} мм) на {deviation} мм."
-239                 ),
-240                 recommendation_uk=(
-241                     f"Перевірити відповідність розміщеного приладу в комірці {cell_code} або оновити профіль висоти."
-242                 ),
-243                 suggested_fix={
-244                     "action": "VERIFY_ITEM_IDENTITY",
-245                     "booking_id": booking_id,
-246                     "cell_code": cell_code,
-247                     "deviation_mm": deviation,
-248                 },
-249                 provider="deterministic_fallback",
-250             )
-251 
-252         overstay_min = int(ctx.get("overstay_minutes", 1))
-253         return DiagnosticResult(
-254             root_cause="RESERVATION_OVERSTAY",
-255             confidence=0.94,
-256             explanation_uk=(
-257                 f"Термін бронювання комірки {cell_code} ({booked_by}) завершився {overstay_min} хв тому, "
-258                 f"але предмет фізично залишається всередині."
-259             ),
-260             recommendation_uk=(
-261                 f"Продовжити бронювання для {booked_by} або виконати примусове завершення після перевірки."
-262             ),
-263             suggested_fix={
-264                 "action": "FORCE_CHECKOUT",
-265                 "booking_id": booking_id,
-266                 "cell_code": cell_code,
-267                 "extend_minutes": 60,
-268             },
-269             provider="deterministic_fallback",
-270         )
+ 21     action: str = Field(description="Machine-actionable resolution code in UPPER_SNAKE_CASE.")
+ 22     booking_id: str | None = None
+ 23     from_cell_id: str | None = None
+ 24     from_cell_code: str | None = None
+ 25     to_cell_id: str | None = None
+ 26     to_cell_code: str | None = None
+ 27     cell_code: str | None = None
+ 28 
+ 29 class _GeminiDiagnosisSchema(BaseModel):
+ 30 
+ 31     root_cause: str = Field(description="Short UPPER_SNAKE_CASE root cause identifier.")
+ 32     confidence: float = Field(ge=0.0, le=1.0, description="Diagnostic confidence in range 0..1.")
+ 33     explanation_uk: str = Field(description="Concise technical root-cause explanation in Ukrainian.")
+ 34     recommendation_uk: str = Field(description="Concise operator recommendation in Ukrainian.")
+ 35     suggested_fix: _SuggestedFixSchema
+ 36 
+ 37 @dataclass
+ 38 class DiagnosticResult:
+ 39 
+ 40     root_cause: str
+ 41     confidence: float
+ 42     explanation_uk: str
+ 43     recommendation_uk: str
+ 44     suggested_fix: dict[str, Any]
+ 45     provider: str
+ 46 
+ 47 class GeminiDiagnosticClient:
+ 48 
+ 49     def __init__(self, api_key: str, model: str, timeout_sec: float) -> None:
+ 50         self._api_key = api_key
+ 51         self._model = model
+ 52         self._timeout_sec = timeout_sec
+ 53 
+ 54     def analyze(self, rule_code: str, anonymized_context: dict[str, Any]) -> DiagnosticResult | None:
+ 55         if not self._api_key:
+ 56             return None
+ 57 
+ 58         prompt_text = (
+ 59             "You are the SmartRack IoT discrepancy diagnostics engine. "
+ 60             "Analyze the anonymized compartment telemetry snapshot and identify the most likely operational root cause, "
+ 61             "provide a concise Ukrainian technical explanation and actionable recommendation, and output a structured fix. "
+ 62             f"Rule: {rule_code}. Snapshot: {json.dumps(anonymized_context, ensure_ascii=False)}"
+ 63         )
+ 64         try:
+ 65             client = genai.Client(api_key=self._api_key)
+ 66             interaction = client.interactions.create(
+ 67                 model=self._model,
+ 68                 input=prompt_text,
+ 69                 store=False,
+ 70                 timeout=self._timeout_sec,
+ 71                 generation_config={
+ 72                     "thinking_level": "low",
+ 73                     "max_output_tokens": 32768,
+ 74                 },
+ 75                 response_format={
+ 76                     "type": "text",
+ 77                     "mime_type": "application/json",
+ 78                     "schema": _GeminiDiagnosisSchema.model_json_schema(),
+ 79                 },
+ 80             )
+ 81             raw_text = interaction.output_text
+ 82             if not raw_text:
+ 83                 return None
+ 84             parsed = _GeminiDiagnosisSchema.model_validate_json(raw_text)
+ 85             fix_dict = {k: v for k, v in parsed.suggested_fix.model_dump().items() if v is not None}
+ 86             return DiagnosticResult(
+ 87                 root_cause=parsed.root_cause[:64],
+ 88                 confidence=round(parsed.confidence, 3),
+ 89                 explanation_uk=parsed.explanation_uk,
+ 90                 recommendation_uk=parsed.recommendation_uk,
+ 91                 suggested_fix=fix_dict,
+ 92                 provider=f"gemini:{self._model}",
+ 93             )
+ 94         except Exception as exc:
+ 95             logger.warning("Fallback на детермінований аналізатор після помилки Gemini: %s", exc)
+ 96             return None
+ 97 
+ 98 class DiagnosticService:
+ 99 
+100     def __init__(self) -> None:
+101         self._gemini = GeminiDiagnosticClient(
+102             api_key=settings.gemini_api_key,
+103             model=settings.gemini_model,
+104             timeout_sec=settings.gemini_timeout_sec,
+105         )
+106 
+107     @classmethod
+108     def sanitize_context(cls, data: Any) -> Any:
+109         if isinstance(data, dict):
+110             return {
+111                 str(k): cls.sanitize_context(v)
+112                 for k, v in data.items()
+113                 if str(k).lower() not in _FORBIDDEN_PII_KEYS
+114             }
+115         if isinstance(data, list):
+116             return [cls.sanitize_context(item) for item in data]
+117         return data
+118 
+119     def diagnose(self, rule_code: str, raw_context: dict[str, Any]) -> DiagnosticResult:
+120         safe_context = self.sanitize_context(raw_context)
+121         llm_result = self._gemini.analyze(rule_code, safe_context)
+122         if llm_result is not None and llm_result.explanation_uk:
+123             return llm_result
+124         return self._deterministic_fallback(rule_code, safe_context)
+125 
+126     def _deterministic_fallback(self, rule_code: str, ctx: dict[str, Any]) -> DiagnosticResult:
+127         cell_code = str(ctx.get("cell_code", "?"))
+128         booking_id = ctx.get("booking_id")
+129         booked_by = str(ctx.get("booked_by_label", "користувач"))
+130 
+131         if rule_code == DiscrepancyRuleCode.DISC_01_CONFIRMED_EMPTY.value:
+132             elapsed = int(ctx.get("elapsed_sec", 0))
+133             return DiagnosticResult(
+134                 root_cause="FICTITIOUS_CHECKIN",
+135                 confidence=round(min(0.96, 0.82 + min(elapsed, 300) / 2000.0), 3),
+136                 explanation_uk=(
+137                     f"Комірка {cell_code} підтверджена як зайнята ({booked_by}), "
+138                     f"однак датчик фіксує порожній стан вже {elapsed} с."
+139                 ),
+140                 recommendation_uk=(
+141                     f"Перевірити фізичну наявність приладу в комірці {cell_code} або скасувати непідтверджене бронювання."
+142                 ),
+143                 suggested_fix={
+144                     "action": "VERIFY_OR_CANCEL_BOOKING",
+145                     "booking_id": booking_id,
+146                     "cell_code": cell_code,
+147                 },
+148                 provider="deterministic_fallback",
+149             )
+150 
+151         if rule_code == DiscrepancyRuleCode.DISC_02_UNBOOKED_OCCUPANCY.value:
+152             height_mm = int(ctx.get("estimated_height_mm", 0))
+153             elapsed = int(ctx.get("elapsed_sec", 0))
+154             return DiagnosticResult(
+155                 root_cause="UNREGISTERED_ITEM",
+156                 confidence=round(min(0.95, 0.80 + min(elapsed, 600) / 4000.0), 3),
+157                 explanation_uk=(
+158                     f"У вільній комірці {cell_code} виявлено незареєстрований предмет висотою ~{height_mm} мм "
+159                     f"без активного бронювання (тривалість {elapsed} с)."
+160                 ),
+161                 recommendation_uk=(
+162                     f"Оглянути вміст комірки {cell_code} та оформити бронювання або вилучити сторонній предмет."
+163                 ),
+164                 suggested_fix={"action": "INSPECT_CELL", "cell_code": cell_code},
+165                 provider="deterministic_fallback",
+166             )
+167 
+168         if rule_code == DiscrepancyRuleCode.DISC_03_NEIGHBOR_SWAP.value:
+169             neighbor_code = str(ctx.get("neighbor_cell_code", "?"))
+170             neighbor_id = ctx.get("neighbor_cell_id")
+171             expected_h = int(ctx.get("expected_height_mm", 0))
+172             neighbor_h = int(ctx.get("neighbor_height_mm", 0))
+173             tolerance = max(int(ctx.get("height_tolerance_mm", 20)), 20)
+174             delta_t = abs(float(ctx.get("time_delta_sec", 0.0)))
+175             height_similarity = (
+176                 math.exp(-((neighbor_h - expected_h) ** 2) / (2.0 * (tolerance**2)))
+177                 if expected_h > 0
+178                 else 0.85
+179             )
+180             time_factor = math.exp(-delta_t / 180.0)
+181             confidence = round(max(0.76, min(0.97, 0.65 + 0.22 * height_similarity + 0.10 * time_factor)), 3)
+182             return DiagnosticResult(
+183                 root_cause="ADJACENT_CELL_MISPLACEMENT",
+184                 confidence=confidence,
+185                 explanation_uk=(
+186                     f"Заброньована комірка {cell_code} залишилась порожньою, тоді як у сусідній вільній комірці "
+187                     f"{neighbor_code} з'явився предмет висотою {neighbor_h} мм (очікувано {expected_h} мм, Δt={int(delta_t)} с)."
+188                 ),
+189                 recommendation_uk=(
+190                     f"Перепризначити бронювання з комірки {cell_code} на сусідню комірку {neighbor_code} одним натисканням."
+191                 ),
+192                 suggested_fix={
+193                     "action": "REASSIGN_BOOKING",
+194                     "booking_id": booking_id,
+195                     "from_cell_id": ctx.get("cell_id"),
+196                     "from_cell_code": cell_code,
+197                     "to_cell_id": neighbor_id,
+198                     "to_cell_code": neighbor_code,
+199                 },
+200                 provider="deterministic_fallback",
+201             )
+202 
+203         if rule_code == DiscrepancyRuleCode.DISC_04_PREMATURE_REMOVAL.value:
+204             return DiagnosticResult(
+205                 root_cause="UNAUTHORIZED_REMOVAL",
+206                 confidence=0.91,
+207                 explanation_uk=(
+208                     f"Із підтвердженої комірки {cell_code} ({booked_by}) фізично вилучено предмет "
+209                     f"до завершення бронювання без підтвердження видачі."
+210                 ),
+211                 recommendation_uk=(
+212                     f"Зв'язатися з користувачем {booked_by} або виконати примусове закриття бронювання."
+213                 ),
+214                 suggested_fix={
+215                     "action": "FORCE_CHECKOUT",
+216                     "booking_id": booking_id,
+217                     "cell_code": cell_code,
+218                 },
+219                 provider="deterministic_fallback",
+220             )
+221 
+222         if rule_code == DiscrepancyRuleCode.DISC_05_NO_SHOW.value:
+223             elapsed_min = int(ctx.get("elapsed_minutes", 15))
+224             return DiagnosticResult(
+225                 root_cause="RESERVATION_NO_SHOW",
+226                 confidence=0.93,
+227                 explanation_uk=(
+228                     f"Бронювання комірки {cell_code} ({booked_by}) не використано впродовж {elapsed_min} хв "
+229                     f"від часу початку, комірка залишається порожньою."
+230                 ),
+231                 recommendation_uk=(
+232                     f"Перевести бронювання у статус EXPIRED та звільнити комірку {cell_code} для інших користувачів."
+233                 ),
+234                 suggested_fix={
+235                     "action": "MARK_NO_SHOW_EXPIRED",
+236                     "booking_id": booking_id,
+237                     "cell_code": cell_code,
+238                 },
+239                 provider="deterministic_fallback",
+240             )
+241 
+242         if rule_code == DiscrepancyRuleCode.DISC_06_DIMENSION_MISMATCH.value:
+243             measured_h = int(ctx.get("estimated_height_mm", 0))
+244             expected_h = int(ctx.get("expected_height_mm", 0))
+245             tolerance = max(int(ctx.get("height_tolerance_mm", 15)), 1)
+246             deviation = abs(measured_h - expected_h)
+247             ratio = deviation / float(tolerance)
+248             confidence = round(min(0.98, 0.75 + 0.08 * min(ratio, 2.8)), 3)
+249             return DiagnosticResult(
+250                 root_cause="WRONG_ITEM_DIMENSION",
+251                 confidence=confidence,
+252                 explanation_uk=(
+253                     f"У комірці {cell_code} виміряна висота предмета ({measured_h} мм) відхиляється від еталонної "
+254                     f"({expected_h} ± {tolerance} мм) на {deviation} мм."
+255                 ),
+256                 recommendation_uk=(
+257                     f"Перевірити відповідність розміщеного приладу в комірці {cell_code} або оновити профіль висоти."
+258                 ),
+259                 suggested_fix={
+260                     "action": "VERIFY_ITEM_IDENTITY",
+261                     "booking_id": booking_id,
+262                     "cell_code": cell_code,
+263                     "deviation_mm": deviation,
+264                 },
+265                 provider="deterministic_fallback",
+266             )
+267 
+268         overstay_min = int(ctx.get("overstay_minutes", 1))
+269         return DiagnosticResult(
+270             root_cause="RESERVATION_OVERSTAY",
+271             confidence=0.94,
+272             explanation_uk=(
+273                 f"Термін бронювання комірки {cell_code} ({booked_by}) завершився {overstay_min} хв тому, "
+274                 f"але предмет фізично залишається всередині."
+275             ),
+276             recommendation_uk=(
+277                 f"Продовжити бронювання для {booked_by} або виконати примусове завершення після перевірки."
+278             ),
+279             suggested_fix={
+280                 "action": "FORCE_CHECKOUT",
+281                 "booking_id": booking_id,
+282                 "cell_code": cell_code,
+283                 "extend_minutes": 60,
+284             },
+285             provider="deterministic_fallback",
+286         )
 
 
 Лістинг А.3 — Рушій правил DISC_01..DISC_07 та розв'язання інцидентів (app/services/discrepancy_service.py, рядки 1–260):

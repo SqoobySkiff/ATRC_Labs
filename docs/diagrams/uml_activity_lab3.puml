@@ -61,8 +61,8 @@ partition "Рушій правил DISC_01..DISC_07" {
 
 if (Виявлено нову розбіжність?) then (так)
   :Санітизація context_snapshot\n(вилучення PII, GDPR Art. 5/25);
-  if (GEMINI_API_KEY задано і відповідь <= 5 с?) then (так)
-    :JSON-діагноз від Google Gemini API;
+  if (GEMINI_API_KEY задано і відповідь <= 15 с?) then (так)
+    :JSON-діагноз від gemini-4-hydrogen\n(Interactions API, store=False);
   else (ні)
     :Математичний детермінований Fallback\n(confidence, пояснення uk, suggested_fix);
   endif

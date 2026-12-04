@@ -15,8 +15,8 @@ class Settings(BaseSettings):
     default_locale: str = "uk"
     default_timezone: str = "Europe/Kyiv"
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
-    gemini_timeout_sec: float = 5.0
+    gemini_model: str = "gemini-4-hydrogen"
+    gemini_timeout_sec: float = 15.0
     backups_dir: str = "backups"
 
     model_config = SettingsConfigDict(

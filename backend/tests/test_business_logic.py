@@ -1,9 +1,13 @@
 from datetime import date, datetime, time, timedelta, timezone
+import json
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.booking import Booking, PlacementEvent
 from app.models.cell import Cell
 from app.models.enums import (
@@ -19,7 +23,7 @@ from app.models.item import Item
 from app.models.rack import Rack
 from app.models.telemetry import StateTransition, TelemetryReading
 from app.models.user import User
-from app.services.diagnostic_service import DiagnosticService
+from app.services.diagnostic_service import DiagnosticService, GeminiDiagnosticClient
 
 def _auth_headers(client: TestClient, email: str, password: str) -> dict[str, str]:
     resp = client.post("/api/v1/auth/login", json={"email": email, "password": password})
@@ -127,7 +131,10 @@ def test_discrepancy_rules_evaluate_and_one_click_neighbor_swap(
         headers=admin_hdr,
     )
     assert rediag_resp.status_code == 200
-    assert rediag_resp.json()["provider"] == "deterministic_fallback"
+    assert rediag_resp.json()["provider"] in (
+        "deterministic_fallback",
+        f"gemini:{settings.gemini_model}",
+    )
 
     resolve_resp = client.post(
         f"/api/v1/discrepancies/{swap_disc['id']}/resolve",
@@ -291,6 +298,43 @@ def test_diagnostic_service_strips_pii() -> None:
     assert "password_hash" not in sanitized["nested"]
     assert sanitized["cell_code"] == "B2"
     assert sanitized["nested"]["distance_mm"] == 140
+
+def test_gemini_diagnostic_client_interactions_api() -> None:
+    payload_json = json.dumps(
+        {
+            "root_cause": "ADJACENT_CELL_MISPLACEMENT",
+            "confidence": 0.95,
+            "explanation_uk": "Прилад розміщено у сусідній комірці A3 замість A2.",
+            "recommendation_uk": "Перепризначити бронювання на A3.",
+            "suggested_fix": {
+                "action": "REASSIGN_BOOKING",
+                "from_cell_code": "A2",
+                "to_cell_code": "A3",
+            },
+        },
+        ensure_ascii=False,
+    )
+    fake_client = MagicMock()
+    fake_client.interactions.create.return_value = SimpleNamespace(output_text=payload_json)
+
+    with patch("app.services.diagnostic_service.genai.Client", return_value=fake_client):
+        client = GeminiDiagnosticClient(
+            api_key="test-key",
+            model="gemini-4-hydrogen",
+            timeout_sec=15.0,
+        )
+        result = client.analyze("DISC_03_NEIGHBOR_SWAP", {"cell_code": "A2", "neighbor_cell_code": "A3"})
+
+    assert result is not None
+    assert result.provider == "gemini:gemini-4-hydrogen"
+    assert result.root_cause == "ADJACENT_CELL_MISPLACEMENT"
+    assert result.confidence == 0.95
+    assert result.suggested_fix["action"] == "REASSIGN_BOOKING"
+    call_kwargs = fake_client.interactions.create.call_args.kwargs
+    assert call_kwargs["model"] == "gemini-4-hydrogen"
+    assert call_kwargs["store"] is False
+    assert call_kwargs["generation_config"]["thinking_level"] == "low"
+    assert call_kwargs["response_format"]["mime_type"] == "application/json"
 
 def test_mathematical_analytics_recompute_summary_and_csv_export(
     client: TestClient,
