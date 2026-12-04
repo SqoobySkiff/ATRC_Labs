@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
@@ -6,7 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_request_context, require_roles, verify_device_token
-from app.api.v1.mappers import to_discrepancy_out, to_setting_out, to_transition_out
+from app.api.v1.mappers import to_setting_out, to_transition_out
 from app.core.exceptions import EntityNotFoundError
 from app.db.session import get_db_session
 from app.models.enums import AuditActionType, UserRole
@@ -15,7 +15,6 @@ from app.models.user import User
 from app.repositories.journal_repository import JournalRepository, SettingsRepository
 from app.schemas.common import RequestContext, build_length_out
 from app.schemas.telemetry import (
-    DiscrepancyOut,
     StateTransitionOut,
     SystemSettingOut,
     SystemSettingUpdateRequest,
@@ -23,7 +22,6 @@ from app.schemas.telemetry import (
     TelemetryBatchResponse,
     TelemetryStreamRequest,
     TelemetryStreamResponse,
-    UsageAggregateOut,
 )
 from app.services.telemetry_service import TelemetryService
 from app.services.ws_manager import ws_manager
@@ -86,59 +84,6 @@ def list_state_transitions(
 ) -> list[StateTransitionOut]:
     rows = JournalRepository(session).list_transitions(cell_id=cell_id, limit=limit)
     return [to_transition_out(row, ctx) for row in rows]
-
-@journals_router.get(
-    "/analytics/aggregates",
-    response_model=list[UsageAggregateOut],
-    summary="Читання агрегатів використання комірок",
-)
-def list_usage_aggregates(
-    cell_id: UUID | None = Query(default=None),
-    period_date: date | None = Query(default=None),
-    limit: int = Query(default=100, ge=1, le=500),
-    _user: User = Depends(get_current_user),
-    session: Session = Depends(get_db_session),
-) -> list[UsageAggregateOut]:
-    rows = JournalRepository(session).list_usage_aggregates(
-        cell_id=cell_id,
-        period_date=period_date,
-        limit=limit,
-    )
-    return [
-        UsageAggregateOut(
-            id=r.id,
-            cell_id=r.cell_id,
-            period_date=r.period_date,
-            period_hour=r.period_hour,
-            occupancy_rate_pct=r.occupancy_rate_pct,
-            idle_booking_ratio_pct=r.idle_booking_ratio_pct,
-            space_utilization_pct=r.space_utilization_pct,
-            turnover_count=r.turnover_count,
-            avg_duration_sec=r.avg_duration_sec,
-            discrepancy_count=r.discrepancy_count,
-        )
-        for r in rows
-    ]
-
-@journals_router.get(
-    "/discrepancies",
-    response_model=list[DiscrepancyOut],
-    summary="Журнал виявлених розбіжностей (читання у ЛР2)",
-)
-def list_discrepancies(
-    cell_id: UUID | None = Query(default=None),
-    disc_status: str | None = Query(default=None, alias="status"),
-    limit: int = Query(default=100, ge=1, le=500),
-    _user: User = Depends(get_current_user),
-    ctx: RequestContext = Depends(get_request_context),
-    session: Session = Depends(get_db_session),
-) -> list[DiscrepancyOut]:
-    rows = JournalRepository(session).list_discrepancies(
-        cell_id=cell_id,
-        status=disc_status,
-        limit=limit,
-    )
-    return [to_discrepancy_out(row, ctx) for row in rows]
 
 @settings_router.get("", response_model=list[SystemSettingOut], summary="Перелік системних налаштувань")
 def list_system_settings(

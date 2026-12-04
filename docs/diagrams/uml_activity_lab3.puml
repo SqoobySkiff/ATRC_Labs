@@ -1,0 +1,76 @@
+@startuml
+!pragma useVerticalIf on
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam wrapWidth 280
+skinparam activity {
+  BackgroundColor #F8FAFC
+  BorderColor #3B6EA5
+  FontColor #111827
+  DiamondBackgroundColor #FEF3C7
+  DiamondBorderColor #B45309
+  StartColor #2D7D46
+  EndColor #9E3B3B
+}
+skinparam partition {
+  BorderColor #64748B
+  BackgroundColor #FFFFFF
+}
+
+title UML-діаграма діяльності бізнес-логіки серверної частини SmartRack
+
+start
+:Отримання телеметрії ESP32 або запуск\nPOST /api/v1/discrepancies/evaluate;
+:Зчитування порогів із system_settings\n(grace-інтервали DISC_01..DISC_07);
+:Завантаження станів комірок стелажа\nта активних/підтверджених бронювань;
+
+if (Комірка у стані CALIBRATING?) then (так)
+  :Пропустити оцінку правил;
+  stop
+else (ні)
+endif
+
+partition "Рушій правил DISC_01..DISC_07" {
+  :Обчислення висоти h = max(0, baseline - distance);
+  if (Є активне бронювання?) then (так)
+    if (OCCUPIED і |h - H_exp| > ΔH?) then (так)
+      :DISC_06_DIMENSION_MISMATCH;
+    elseif (EMPTY і сусід |Δr|+|Δc|=1 зайнятий <= 90 с?) then (так)
+      :DISC_03_NEIGHBOR_SWAP\n(suggested_fix: REASSIGN_BOOKING);
+    elseif (CONFIRMED і перехід OCCUPIED->EMPTY без checkout?) then (так)
+      :DISC_04_PREMATURE_REMOVAL;
+    elseif (CONFIRMED > 30 с і фізично EMPTY?) then (так)
+      :DISC_01_CONFIRMED_EMPTY;
+    elseif (ACTIVE > 15 хв і фізично EMPTY?) then (так)
+      :DISC_05_NO_SHOW;
+    else (норма)
+      :Порушень не виявлено;
+    endif
+  else (ні)
+    if (Бронювання прострочене і OCCUPIED?) then (так)
+      :DISC_07_OVERSTAY;
+    elseif (Комірка FREE і зайнята > 60 с?) then (так)
+      :DISC_02_UNBOOKED_OCCUPANCY;
+    else (норма)
+      :Порушень не виявлено;
+    endif
+  endif
+}
+
+if (Виявлено нову розбіжність?) then (так)
+  :Санітизація context_snapshot\n(вилучення PII, GDPR Art. 5/25);
+  if (GEMINI_API_KEY задано і відповідь <= 5 с?) then (так)
+    :JSON-діагноз від Google Gemini API;
+  else (ні)
+    :Математичний детермінований Fallback\n(confidence, пояснення uk, suggested_fix);
+  endif
+  :Збереження у discrepancies (PostgreSQL)\nта WebSocket-подія DISCREPANCY_DETECTED;
+  :Розв'язання POST /discrepancies/{id}/resolve\n(опційне виконання suggested_fix + audit_logs);
+else (ні)
+  :Оновлення context_snapshot відкритих інцидентів;
+endif
+
+stop
+@enduml

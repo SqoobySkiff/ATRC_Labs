@@ -1,0 +1,2432 @@
+МІНІСТЕРСТВО ОСВІТИ І НАУКИ УКРАЇНИ
+ХАРКІВСЬКИЙ НАЦІОНАЛЬНИЙ УНІВЕРСИТЕТ РАДІОЕЛЕКТРОНІКИ
+Кафедра ПІ
+
+Звіт з лабораторної роботи №3
+з дисципліни «Аналіз та рефакторинг коду програмного забезпечення»
+
+Виконав: ст. гр. ПЗПІ-24-2 Карбань В. В.
+Перевірив: Асист. Каф. ПІ Дашенков Д. С.
+Харків 2026
+================================================================================
+
+
+3 РОЗРОБКА БІЗНЕС-ЛОГІКИ ТА ФУНКЦІЙ АДМІНІСТРУВАННЯ СЕРВЕРНОЇ ЧАСТИНИ ПРОГРАМНОЇ СИСТЕМИ
+--------------------------------------------------------------------------------
+
+3.1 Мета роботи
+Метою лабораторної роботи №3 є проєктування та програмна реалізація бізнес-логіки (математичних методів обробки даних датчиків відстані, рушія виявлення інвентарних розбіжностей, AI-діагностики та аналітики використання) й вбудованих засобів адміністрування (керування користувачами, політикою утримання даних, резервним копіюванням, експортом/імпортом і X.509-сертифікатами) серверної частини «Програмної системи для обліку зайнятості комірок за даними датчиків відстані» (SmartRack).
+
+3.2 Хід виконання роботи
+
+3.2.1 Проєктування бізнес-логіки та UML-діаграми серверної частини
+Бізнес-логіку розроблено як розширення модульного монорепозиторію SmartRack у каталозі backend/ поверх реляційної схеми PostgreSQL 16 (доповненої другою міграцією Alembic b7e3c91a2d44 для таблиці certificates). Потік обробки телеметричних даних, перевірки матриці правил DISC_01–DISC_07, знеособлення контексту, виконання AI-діагностики та інцидент-менеджменту відображено на UML-діаграмі діяльності (рис. 3.1).
+[Рисунок 3.1 — UML-діаграма діяльності бізнес-логіки серверної частини SmartRack (uml_activity_lab3.png)]
+Послідовність взаємодії між клієнтами (контролером ESP32 та панеллю адміністратора), маршрутизаторами FastAPI, прикладними сервісами (TelemetryService, DiscrepancyService, DiagnosticService, AnalyticsService, AdminService), СКБД PostgreSQL 16 та менеджером WebSocket-підключень наведено на UML-діаграмі взаємодії (рис. 3.2).
+[Рисунок 3.2 — UML-діаграма взаємодії серверної частини SmartRack (uml_sequence_lab3.png)]
+
+3.2.2 Рушій виявлення розбіжностей (DISC_01–DISC_07) та AI-діагностика
+У модулі backend/app/services/discrepancy_service.py (повний лістинг наведено у додатку А) реалізовано детерміновану матрицю семи правил виявлення розбіжностей між фізичним станом датчиків відстані та обліковими бронюваннями (табл. 3.1). Часові пороги зчитуються динамічно із системного параметра discrepancy.default_grace_sec таблиці system_settings. Для миттєвого реагування метод evaluate_cell_realtime() інтегровано безпосередньо в TelemetryService.ingest_stream(), а для періодичної перевірки часових порогів створено кінцеву точку POST /api/v1/discrepancies/evaluate із дедуплікацією відкритих інцидентів.
+
+Таблиця 3.1 — Матриця правил виявлення розбіжностей серверної частини SmartRack
+Код правила | Серйозність | Математична умова виявлення | Рекомендована дія
+------------------------------------------------------------
+DISC_01_CONFIRMED_EMPTY | HIGH | Бронювання CONFIRMED > 30 с, але фізично EMPTY | VERIFY_OR_CANCEL_BOOKING
+DISC_02_UNBOOKED_OCCUPANCY | MEDIUM | Комірка FREE зайнята фізично > 60 с без бронювання | INSPECT_CELL
+DISC_03_NEIGHBOR_SWAP | HIGH | Комірка X порожня, а сусід Y (|Δr|+|Δc|=1) зайнятий у вікні ±90 с | REASSIGN_BOOKING (X -> Y)
+DISC_04_PREMATURE_REMOVAL | HIGH | Перехід OCCUPIED -> EMPTY при активному CONFIRMED без видачі | FORCE_CHECKOUT
+DISC_05_NO_SHOW | LOW | Статус ACTIVE > 15 хв після start_time, комірка EMPTY | MARK_NO_SHOW_EXPIRED
+DISC_06_DIMENSION_MISMATCH | MEDIUM / HIGH | Комірка OCCUPIED і |h_виміряне - H_очікуване| > ΔH | VERIFY_ITEM_IDENTITY
+DISC_07_OVERSTAY | MEDIUM | Час end_time сплив (> 60 с), але фізично OCCUPIED | FORCE_CHECKOUT / EXTEND
+
+Особливе місце посідає просторово-часове правило DISC_03_NEIGHBOR_SWAP: для порожньої заброньованої комірки X репозиторій DiscrepancyRepository виконує пошук суміжних комірок стелажа за манхеттенською відстанню |r_X - r_Y| + |c_X - c_Y| = 1. Якщо сусідня вільна комірка Y перейшла у стан OCCUPIED у часовому вікні ±90 с, модуль DiagnosticService (додаток А, файл app/services/diagnostic_service.py) виконує санітизацію контексту (вилучення будь-яких персональних даних відповідно до ст. 5 та 25 GDPR) і запускає діагностику через REST API Google Gemini (таймаут 5 с, структурований JSON). За відсутності зовнішнього ключа або мережевого збою автоматично активується детермінований fallback-аналізатор, який обчислює ймовірнісну впевненість за гаусовою функцією близькості виміряної висоти до еталонної та експоненційним загасанням за часом, формуючи пояснення українською мовою та дію REASSIGN_BOOKING. Під час розв'язання інциденту (POST /api/v1/discrepancies/{id}/resolve із apply_suggested_fix=true) сервер атомарно переносить бронювання на сусідню комірку та синхронізує статуси обох комірок.
+
+3.2.3 Математичні методи аналітики використання та стабільності датчиків
+У сервісі AnalyticsService (додаток А, файл app/services/analytics_service.py) реалізовано алгоритми інтегрального обчислення погодинних і добових метрик для таблиці usage_aggregates:
+Математична модель розрахунку показників у часовому вікні [T_поч, T_кін]:
+  — часово-зважений коефіцієнт зайнятості OR (%) — інтегрування кусково-сталої функції стану комірки за архівом state_transitions із відновленням початкового стану до T_поч: OR = (сума Δt_occ / (T_кін - T_поч)) · 100%;
+  — коефіцієнт простою бронювань IBR (%) — частка об'єднаного інтервалу активних бронювань B, протягом якої комірка була фізично порожньою: IBR = ((|B| - |B ∩ Occ|) / |B|) · 100%;
+  — вертикальне використання простору SVU (%) — середнє нормоване відношення виміряної висоти предмета до корисної висоти комірки (baseline_mm - 20 мм) за зайнятими вимірами;
+  — оборотність (кількість циклів EMPTY -> OCCUPIED), середня тривалість утримання (с) та оцінка стабільності датчика — вибіркове середнє x̄, вибіркове середньоквадратичне відхилення σ = sqrt(sum((x_i - x̄)^2) / (n - 1)) і дрейф базової лінії.
+Нижче наведено фрагмент інтегрального обчислення коефіцієнтів зайнятості OR та простою бронювань IBR (див. додаток А, файл app/services/analytics_service.py, рядки 108–131):
+108         merged_occupied = _merge_intervals(occupied_intervals)
+109         total_occupied_sec = sum((end - start).total_seconds() for start, end in merged_occupied)
+110         occupancy_rate_pct = round(
+111             min(PERCENT_SCALE, (total_occupied_sec / window_sec) * PERCENT_SCALE),
+112             2,
+113         )
+114 
+115         booked_intervals = _merge_intervals(
+116             [
+117                 (max(b.start_time, window_start), min(b.end_time, window_end))
+118                 for b in bookings
+119                 if min(b.end_time, window_end) > max(b.start_time, window_start)
+120             ]
+121         )
+122         total_booked_sec = sum((end - start).total_seconds() for start, end in booked_intervals)
+123         if total_booked_sec > 0:
+124             booked_and_occupied_sec = _overlap_seconds(booked_intervals, merged_occupied)
+125             idle_sec = max(0.0, total_booked_sec - booked_and_occupied_sec)
+126             idle_booking_ratio_pct = round(
+127                 min(PERCENT_SCALE, (idle_sec / total_booked_sec) * PERCENT_SCALE),
+128                 2,
+129             )
+130         else:
+131             idle_booking_ratio_pct = 0.0
+
+Додатково реалізовано локалізований експорт агрегатів у формат CSV з маркером UTF-8 BOM (GET /api/v1/analytics/aggregates/export) та зведену аналітику стелажа (GET /api/v1/analytics/racks/{id}/summary).
+
+3.2.4 Функції адміністрування, резервного копіювання та керування сертифікатами
+Для відповідності вимогам адміністрування та захисту даних розроблено сервіси AdminService та CertificateService (повний програмний код наведено у додатку Б) та маршрутизатор /api/v1/admin із суворим рольовим контролем ADMIN:
+Реалізовані підсистеми адміністрування:
+  — управління користувачами та безпекою — створення облікових записів персоналу з ролями, блокування/розблокування із захистом від самоблокування та деактивації останнього активного адміністратора, скидання пароля і фільтрований журнал аудиту (GET /api/v1/admin/audit-logs);
+  — політика утримання даних (Data Retention) — кінцева точка POST /api/v1/admin/maintenance/purge-expired підтримує попередній перегляд (dry_run=true) та видалення застарілих вимірів телеметрії (>30 днів) й архівів (>365 днів) з аудитом;
+  — резервне копіювання, експорт та імпорт — створення і завантаження версіонованих JSON-копій налаштувань і каталогів із криптографічною контрольною сумою SHA-256 (POST /api/v1/admin/backups, GET /api/v1/admin/export) та атомарний транзакційний імпорт із перевіркою цілісності й повним відкатом при помилці (POST /api/v1/admin/import);
+  — управління X.509-сертифікатами — генерація криптографічних пар ключів ECDSA P-256 і сертифікатів X.509 v3 (бібліотека cryptography) для HTTPS-сервера та вузлів ESP32, зберігання PEM і SHA-256 відбитка у таблиці certificates, контроль залишку днів дії (ACTIVE / EXPIRING_SOON / EXPIRED / REVOKED), відкликання та атомарна ротація.
+Фрагмент методу формування резервної копії з контрольною сумою SHA-256 та записом аудиту (див. додаток Б, файл app/services/admin_service.py, рядки 314–329):
+314     def create_backup(self, actor_user: User) -> dict[str, Any]:
+315         bundle = self.export_bundle(actor_user=actor_user, record_audit=False)
+316         now_utc = datetime.now(timezone.utc)
+317         backup_id = f"bkp-{now_utc.strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(3)}"
+318         target_file = self._backups_path() / f"{backup_id}.json"
+319         serialized = json.dumps(bundle, ensure_ascii=False, indent=2)
+320         target_file.write_text(serialized, encoding="utf-8")
+321 
+322         self._settings.record_audit_event(
+323             action_type=AuditActionType.BACKUP_CREATED.value,
+324             target_entity=f"backup:{backup_id}",
+325             actor_user_id=actor_user.id,
+326             details_json={"sha256_checksum": bundle["sha256_checksum"], "size_bytes": target_file.stat().st_size},
+327         )
+328         self._settings.commit_changes()
+329 
+
+
+Таблиця 3.2 — Нові кінцеві точки бізнес-логіки та адміністрування API (доповнення до специфікації ЛР2)
+Метод | Шлях (Endpoint) | Ролі | Призначення
+------------------------------------------------------------
+POST | /api/v1/discrepancies/evaluate | ADMIN, MGR | Запуск рушія правил DISC_01..DISC_07 для стелажа або всієї системи.
+GET | /api/v1/discrepancies/{id} | JWT | Отримання детальної картки розбіжності зі знімком контексту та AI-діагнозом.
+POST | /api/v1/discrepancies/{id}/diagnose | ADMIN, MGR | Повторний запуск AI-діагностики (Google Gemini або детермінований fallback).
+POST | /api/v1/discrepancies/{id}/resolve | ADMIN, MGR | Вирішення або ігнорування інциденту з опційним виконанням suggested_fix.
+POST | /api/v1/analytics/aggregates/recompute | ADMIN, MGR | Математичний перерахунок погодинних і добових агрегатів (OR, IBR, SVU).
+GET | /api/v1/analytics/racks/{id}/summary | JWT | Зведені KPI стелажа, розподіл розбіжностей та статистика шуму датчиків (σ).
+GET | /api/v1/analytics/aggregates/export | JWT | Локалізований (uk/en) експорт агрегатів у формат CSV (UTF-8 BOM).
+POST | /api/v1/admin/users | ADMIN | Створення облікових записів персоналу з призначенням ролі доступу.
+PATCH | /api/v1/admin/users/{id}/status | ADMIN | Блокування/активація користувача із захистом останнього адміністратора.
+POST | /api/v1/admin/users/{id}/reset-password | ADMIN | Адміністративне скидання пароля з повторним bcrypt-гешуванням та аудитом.
+GET | /api/v1/admin/audit-logs | ADMIN | Фільтрований журнал аудиту операцій безпеки та адміністрування.
+GET | /api/v1/admin/system/health | ADMIN | Розширена діагностика: лічильники 14 таблиць БД, стелажі, WS та сертифікати.
+POST | /api/v1/admin/maintenance/purge-expired | ADMIN | Застосування політики утримання даних (dry-run або видалення >30/365 днів).
+POST / GET | /api/v1/admin/backups | ADMIN | Створення, перегляд і завантаження резервних копій із контрольною сумою SHA-256.
+GET / POST | /api/v1/admin/export, /import | ADMIN | Експорт та атомарний транзакційний імпорт налаштувань і каталогу з SHA-256.
+GET / POST | /api/v1/admin/certificates/* | ADMIN | Випуск, моніторинг, ротація та відкликання X.509-сертифікатів (ECDSA P-256).
+
+
+3.2.5 Перевірка працездатності бізнес-логіки та функцій адміністрування
+Після застосування другої міграції Alembic (b7e3c91a2d44_add_managed_certificates) та оновлення специфікації OpenAPI (docs/api/openapi.json, 49 шляхів REST API) виконано повний набір модульних та інтеграційних тестів pytest проти реальної СКБД PostgreSQL 16 (smartrack_test). Нові тестові модулі tests/test_business_logic.py та tests/test_admin.py перевіряють усі 7 правил DISC_01–DISC_07, one-click перепризначення сусідньої комірки, санітизацію PII, математичну точність розрахунків OR = 50%, IBR = 50%, SVU = 50%, CSV-експорт, RBAC-захист, dry-run і виконання purge, перевірку SHA-256 при імпорті/відновленні та повний цикл X.509-сертифікатів. Результат виконання всіх 18 тестів наведено нижче:
+============================= test session starts =============================
+platform win32 -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\lab2_report\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\arkpz-pzpi-24-2-karban-vadym\backend
+plugins: anyio-4.16.0
+collecting ... collected 18 items
+
+tests/test_admin.py::test_admin_user_lifecycle_rbac_and_audit_logs PASSED [  5%]
+tests/test_admin.py::test_admin_retention_purge_dry_run_and_execute PASSED [ 11%]
+tests/test_admin.py::test_admin_backup_export_import_and_checksum_validation PASSED [ 16%]
+tests/test_admin.py::test_admin_x509_certificates_issue_rotate_and_revoke PASSED [ 22%]
+tests/test_api.py::test_health_and_auth_rbac PASSED                      [ 27%]
+tests/test_api.py::test_rack_creation_scheme_and_qr_lookup PASSED        [ 33%]
+tests/test_api.py::test_ble_calibration_and_audit_logs PASSED            [ 38%]
+tests/test_api.py::test_booking_validation_conflict_and_placement_confirm PASSED [ 44%]
+tests/test_api.py::test_stream_batch_and_websocket_live_push PASSED      [ 50%]
+tests/test_api.py::test_i18n_units_collation_and_gdpr_lifecycle PASSED   [ 55%]
+tests/test_business_logic.py::test_discrepancy_rules_evaluate_and_one_click_neighbor_swap PASSED [ 61%]
+tests/test_business_logic.py::test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay PASSED [ 66%]
+tests/test_business_logic.py::test_diagnostic_service_strips_pii PASSED  [ 72%]
+tests/test_business_logic.py::test_mathematical_analytics_recompute_summary_and_csv_export PASSED [ 77%]
+tests/test_repositories.py::test_user_repository_duplicate_email_triggers_rollback PASSED [ 83%]
+tests/test_repositories.py::test_rack_and_cell_repository_queries PASSED [ 88%]
+tests/test_repositories.py::test_telemetry_repository_batch_deduplication PASSED [ 94%]
+tests/test_repositories.py::test_item_repository_active_lookup PASSED    [100%]
+
+============================== warnings summary ===============================
+..\..\lab2_report\.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\lab2_report\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================== 18 passed, 1 warning in 68.89s (0:01:08) ===================
+
+
+3.3 Висновки
+У ході виконання лабораторної роботи №3 розроблено й інтегровано повний шар бізнес-логіки та адміністрування серверної частини системи SmartRack. Побудовано UML-діаграми діяльності та взаємодії, реалізовано рушій виявлення 7 типів розбіжностей (DISC_01–DISC_07) із просторово-часовою кореляцією та автоматичним виконанням коригувальних дій, модуль AI-діагностики (Google Gemini із детермінованим fallback та нульовим витоком PII), а також математичний модуль інтегральної аналітики використання, статистики шуму датчиків і CSV-експорту.
+На рівні системного адміністрування реалізовано рольове керування користувачами, політику утримання даних, резервне копіювання, експорт і транзакційний імпорт із контролем цілісності SHA-256, а також повноцінне управління X.509-сертифікатами через нову міграцію Alembic (таблиця certificates). Працездатність усіх 49 шляхів API, бізнес-алгоритмів та адміністративних операцій підтверджено успішним проходженням усіх 18 автоматизованих тестів pytest на PostgreSQL 16.
+
+================================================================================
+ДОДАТОК А
+================================================================================
+Лістинги програмного коду бізнес-логіки (математичних методів обробки даних, правил розбіжностей та AI-діагностики).
+
+Лістинг А.1 — Математична аналітика використання та стабільності датчиків (app/services/analytics_service.py):
+  1 import csv
+  2 from datetime import date, datetime, time, timedelta, timezone
+  3 import io
+  4 import math
+  5 from uuid import UUID
+  6 
+  7 from sqlalchemy.orm import Session
+  8 
+  9 from app.core.constants import PERCENT_SCALE, SENSOR_DEADZONE_MM
+ 10 from app.core.exceptions import EntityNotFoundError
+ 11 from app.models.analytics import UsageAggregate
+ 12 from app.models.cell import Cell
+ 13 from app.models.enums import CellPhysicalState, DiscrepancyStatus
+ 14 from app.repositories.analytics_repository import AnalyticsRepository
+ 15 from app.repositories.discrepancy_repository import DiscrepancyRepository
+ 16 from app.repositories.journal_repository import JournalRepository
+ 17 from app.repositories.rack_repository import CellRepository, RackRepository
+ 18 from app.schemas.common import RequestContext
+ 19 from app.services.rack_service import resolve_fsm_and_color
+ 20 
+ 21 def _merge_intervals(intervals: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
+ 22     if not intervals:
+ 23         return []
+ 24     ordered = sorted(intervals, key=lambda pair: pair[0])
+ 25     merged: list[tuple[datetime, datetime]] = [ordered[0]]
+ 26     for start, end in ordered[1:]:
+ 27         prev_start, prev_end = merged[-1]
+ 28         if start <= prev_end:
+ 29             merged[-1] = (prev_start, max(prev_end, end))
+ 30         else:
+ 31             merged.append((start, end))
+ 32     return merged
+ 33 
+ 34 def _overlap_seconds(
+ 35     intervals_a: list[tuple[datetime, datetime]],
+ 36     intervals_b: list[tuple[datetime, datetime]],
+ 37 ) -> float:
+ 38     total = 0.0
+ 39     for a_start, a_end in intervals_a:
+ 40         for b_start, b_end in intervals_b:
+ 41             lo = max(a_start, b_start)
+ 42             hi = min(a_end, b_end)
+ 43             if hi > lo:
+ 44                 total += (hi - lo).total_seconds()
+ 45     return total
+ 46 
+ 47 def _sample_std_dev(values: list[float]) -> float:
+ 48     n = len(values)
+ 49     if n < 2:
+ 50         return 0.0
+ 51     mean_val = sum(values) / n
+ 52     variance = sum((v - mean_val) ** 2 for v in values) / (n - 1)
+ 53     return math.sqrt(variance)
+ 54 
+ 55 class AnalyticsService:
+ 56 
+ 57     def __init__(self, session: Session) -> None:
+ 58         self._session = session
+ 59         self._analytics = AnalyticsRepository(session)
+ 60         self._racks = RackRepository(session)
+ 61         self._cells = CellRepository(session)
+ 62         self._discrepancies = DiscrepancyRepository(session)
+ 63         self._journals = JournalRepository(session)
+ 64 
+ 65     def compute_cell_window_metrics(
+ 66         self,
+ 67         cell: Cell,
+ 68         window_start: datetime,
+ 69         window_end: datetime,
+ 70     ) -> dict:
+ 71         window_sec = max(1.0, (window_end - window_start).total_seconds())
+ 72         prev_tr = self._analytics.get_last_transition_before(cell.id, window_start)
+ 73         transitions = self._analytics.list_transitions_in_window(cell.id, window_start, window_end)
+ 74         readings = self._analytics.list_readings_in_window(cell.id, window_start, window_end)
+ 75         bookings = self._analytics.list_bookings_in_window(cell.id, window_start, window_end)
+ 76         disc_count = self._analytics.count_discrepancies_in_window(cell.id, window_start, window_end)
+ 77 
+ 78         if prev_tr is not None:
+ 79             is_occupied = prev_tr.to_state == CellPhysicalState.OCCUPIED.value
+ 80         elif transitions:
+ 81             is_occupied = transitions[0].from_state == CellPhysicalState.OCCUPIED.value
+ 82         elif readings:
+ 83             is_occupied = readings[0].is_present
+ 84         else:
+ 85             is_occupied = (
+ 86                 cell.physical_state == CellPhysicalState.OCCUPIED.value
+ 87                 and cell.updated_at <= window_end
+ 88             )
+ 89 
+ 90         occupied_intervals: list[tuple[datetime, datetime]] = []
+ 91         cursor = window_start
+ 92         turnover_count = 0
+ 93 
+ 94         for tr in transitions:
+ 95             if is_occupied and tr.occurred_at > cursor:
+ 96                 occupied_intervals.append((cursor, tr.occurred_at))
+ 97             if (
+ 98                 tr.from_state == CellPhysicalState.EMPTY.value
+ 99                 and tr.to_state == CellPhysicalState.OCCUPIED.value
+100             ):
+101                 turnover_count += 1
+102             is_occupied = tr.to_state == CellPhysicalState.OCCUPIED.value
+103             cursor = tr.occurred_at
+104 
+105         if is_occupied and window_end > cursor:
+106             occupied_intervals.append((cursor, window_end))
+107 
+108         merged_occupied = _merge_intervals(occupied_intervals)
+109         total_occupied_sec = sum((end - start).total_seconds() for start, end in merged_occupied)
+110         occupancy_rate_pct = round(
+111             min(PERCENT_SCALE, (total_occupied_sec / window_sec) * PERCENT_SCALE),
+112             2,
+113         )
+114 
+115         booked_intervals = _merge_intervals(
+116             [
+117                 (max(b.start_time, window_start), min(b.end_time, window_end))
+118                 for b in bookings
+119                 if min(b.end_time, window_end) > max(b.start_time, window_start)
+120             ]
+121         )
+122         total_booked_sec = sum((end - start).total_seconds() for start, end in booked_intervals)
+123         if total_booked_sec > 0:
+124             booked_and_occupied_sec = _overlap_seconds(booked_intervals, merged_occupied)
+125             idle_sec = max(0.0, total_booked_sec - booked_and_occupied_sec)
+126             idle_booking_ratio_pct = round(
+127                 min(PERCENT_SCALE, (idle_sec / total_booked_sec) * PERCENT_SCALE),
+128                 2,
+129             )
+130         else:
+131             idle_booking_ratio_pct = 0.0
+132 
+133         usable_height = max(1, cell.baseline_mm - SENSOR_DEADZONE_MM)
+134         occupied_heights = [r.estimated_height_mm for r in readings if r.is_present]
+135         if not occupied_heights:
+136             occupied_heights = [
+137                 tr.derived_height_mm
+138                 for tr in transitions
+139                 if tr.to_state == CellPhysicalState.OCCUPIED.value
+140             ]
+141         if occupied_heights:
+142             ratios = [min(1.0, max(0.0, h / float(usable_height))) for h in occupied_heights]
+143             space_utilization_pct = round((sum(ratios) / len(ratios)) * PERCENT_SCALE, 2)
+144         else:
+145             space_utilization_pct = 0.0
+146 
+147         avg_duration_sec = (
+148             int(round(total_occupied_sec / len(merged_occupied))) if merged_occupied else 0
+149         )
+150 
+151         return {
+152             "occupancy_rate_pct": occupancy_rate_pct,
+153             "idle_booking_ratio_pct": idle_booking_ratio_pct,
+154             "space_utilization_pct": space_utilization_pct,
+155             "turnover_count": turnover_count,
+156             "avg_duration_sec": avg_duration_sec,
+157             "discrepancy_count": disc_count,
+158         }
+159 
+160     def recompute_aggregates(
+161         self,
+162         period_date: date,
+163         rack_id: UUID | None = None,
+164         include_hourly: bool = True,
+165     ) -> list[UsageAggregate]:
+166         if rack_id is not None:
+167             rack = self._racks.get_with_cells(rack_id)
+168             if rack is None:
+169                 raise EntityNotFoundError(detail=str(rack_id))
+170             cells = list(rack.cells)
+171         else:
+172             cells = []
+173             for r in self._racks.list_all_racks():
+174                 cells.extend(self._cells.list_by_rack(r.id))
+175 
+176         day_start = datetime.combine(period_date, time.min, tzinfo=timezone.utc)
+177         day_end = day_start + timedelta(days=1)
+178 
+179         results: list[UsageAggregate] = []
+180         for cell in cells:
+181             daily_metrics = self.compute_cell_window_metrics(cell, day_start, day_end)
+182             results.append(self._analytics.upsert_aggregate(cell.id, period_date, None, daily_metrics))
+183 
+184             if include_hourly:
+185                 for hour in range(24):
+186                     h_start = day_start + timedelta(hours=hour)
+187                     h_end = h_start + timedelta(hours=1)
+188                     h_metrics = self.compute_cell_window_metrics(cell, h_start, h_end)
+189                     if (
+190                         h_metrics["occupancy_rate_pct"] > 0
+191                         or h_metrics["turnover_count"] > 0
+192                         or h_metrics["idle_booking_ratio_pct"] > 0
+193                         or h_metrics["discrepancy_count"] > 0
+194                     ):
+195                         results.append(
+196                             self._analytics.upsert_aggregate(cell.id, period_date, hour, h_metrics)
+197                         )
+198 
+199         self._analytics.commit_changes()
+200         return results
+201 
+202     def get_rack_summary(self, rack_id: UUID, lookback_days: int = 7) -> dict:
+203         rack = self._racks.get_with_cells(rack_id)
+204         if rack is None:
+205             raise EntityNotFoundError(detail=str(rack_id))
+206 
+207         now_utc = datetime.now(timezone.utc)
+208         window_start = now_utc - timedelta(days=lookback_days)
+209 
+210         state_counts = {"occupied": 0, "free": 0, "reserved": 0, "anomaly": 0}
+211         cell_metrics_list: list[dict] = []
+212         signal_health: list[dict] = []
+213 
+214         for cell in rack.cells:
+215             fsm_state, _color = resolve_fsm_and_color(cell.physical_state, cell.logical_status)
+216             if fsm_state.startswith("ANOMALY"):
+217                 state_counts["anomaly"] += 1
+218             elif fsm_state == "FREE_EMPTY":
+219                 state_counts["free"] += 1
+220             elif fsm_state == "RESERVED_EMPTY":
+221                 state_counts["reserved"] += 1
+222             else:
+223                 state_counts["occupied"] += 1
+224 
+225             metrics = self.compute_cell_window_metrics(cell, window_start, now_utc)
+226             cell_metrics_list.append(metrics)
+227 
+228             readings = self._analytics.list_readings_in_window(cell.id, window_start, now_utc)
+229             distances = [float(r.distance_mm) for r in readings]
+230             empty_distances = [float(r.distance_mm) for r in readings if not r.is_present]
+231             qualities = [float(r.signal_quality) for r in readings if r.signal_quality is not None]
+232 
+233             mean_dist = round(sum(distances) / len(distances), 2) if distances else None
+234             sigma_dist = round(_sample_std_dev(distances), 2)
+235             mean_quality = round(sum(qualities) / len(qualities), 3) if qualities else None
+236             baseline_drift = (
+237                 round((sum(empty_distances) / len(empty_distances)) - cell.baseline_mm, 2)
+238                 if empty_distances
+239                 else 0.0
+240             )
+241             if abs(baseline_drift) > 15.0:
+242                 health_status = "DRIFT_WARNING"
+243             elif sigma_dist > 12.0:
+244                 health_status = "NOISY"
+245             else:
+246                 health_status = "HEALTHY"
+247 
+248             signal_health.append(
+249                 {
+250                     "cell_id": cell.id,
+251                     "cell_code": cell.cell_code,
+252                     "samples_count": len(readings),
+253                     "mean_distance_mm": mean_dist,
+254                     "std_dev_mm": sigma_dist,
+255                     "baseline_drift_mm": baseline_drift,
+256                     "mean_signal_quality": mean_quality,
+257                     "health_status": health_status,
+258                 }
+259             )
+260 
+261         n_cells = max(1, len(cell_metrics_list))
+262         avg_occ = round(sum(m["occupancy_rate_pct"] for m in cell_metrics_list) / n_cells, 2)
+263         avg_idle = round(sum(m["idle_booking_ratio_pct"] for m in cell_metrics_list) / n_cells, 2)
+264         avg_space = round(sum(m["space_utilization_pct"] for m in cell_metrics_list) / n_cells, 2)
+265         total_turnover = sum(m["turnover_count"] for m in cell_metrics_list)
+266 
+267         open_discs = self._discrepancies.list_filtered(
+268             rack_id=rack.id,
+269             status=DiscrepancyStatus.OPEN.value,
+270             limit=500,
+271         )
+272         by_rule: dict[str, int] = {}
+273         by_severity: dict[str, int] = {}
+274         for d in open_discs:
+275             by_rule[d.rule_code] = by_rule.get(d.rule_code, 0) + 1
+276             by_severity[d.severity] = by_severity.get(d.severity, 0) + 1
+277 
+278         return {
+279             "rack_id": rack.id,
+280             "rack_code": rack.code,
+281             "lookback_days": lookback_days,
+282             "total_cells": len(rack.cells),
+283             "occupied_cells": state_counts["occupied"],
+284             "free_cells": state_counts["free"],
+285             "reserved_cells": state_counts["reserved"],
+286             "anomaly_cells": state_counts["anomaly"],
+287             "avg_occupancy_rate_pct": avg_occ,
+288             "avg_idle_booking_ratio_pct": avg_idle,
+289             "avg_space_utilization_pct": avg_space,
+290             "total_turnover_count": total_turnover,
+291             "open_discrepancies_total": len(open_discs),
+292             "discrepancies_by_rule": by_rule,
+293             "discrepancies_by_severity": by_severity,
+294             "sensor_health": signal_health,
+295         }
+296 
+297     def export_aggregates_csv(
+298         self,
+299         ctx: RequestContext,
+300         cell_id: UUID | None = None,
+301         period_date: date | None = None,
+302         limit: int = 500,
+303     ) -> str:
+304         rows = self._journals.list_usage_aggregates(
+305             cell_id=cell_id,
+306             period_date=period_date,
+307             limit=limit,
+308         )
+309         buf = io.StringIO()
+310         writer = csv.writer(buf)
+311         if ctx.locale == "uk":
+312             writer.writerow(
+313                 [
+314                     "ID",
+315                     "ID комірки",
+316                     "Дата",
+317                     "Година (UTC)",
+318                     "Зайнятість (%)",
+319                     "Простій бронювань (%)",
+320                     "Використання висоти (%)",
+321                     "Оборотність",
+322                     "Сер. тривалість (с)",
+323                     "Розбіжності",
+324                 ]
+325             )
+326         else:
+327             writer.writerow(
+328                 [
+329                     "ID",
+330                     "Cell ID",
+331                     "Period Date",
+332                     "Hour (UTC)",
+333                     "Occupancy Rate (%)",
+334                     "Idle Booking Ratio (%)",
+335                     "Space Utilization (%)",
+336                     "Turnover Count",
+337                     "Avg Duration (sec)",
+338                     "Discrepancies",
+339                 ]
+340             )
+341         for r in rows:
+342             writer.writerow(
+343                 [
+344                     str(r.id),
+345                     str(r.cell_id),
+346                     r.period_date.isoformat(),
+347                     "" if r.period_hour is None else str(r.period_hour),
+348                     f"{r.occupancy_rate_pct:.2f}",
+349                     f"{r.idle_booking_ratio_pct:.2f}",
+350                     f"{r.space_utilization_pct:.2f}",
+351                     str(r.turnover_count),
+352                     str(r.avg_duration_sec),
+353                     str(r.discrepancy_count),
+354                 ]
+355             )
+356         return "\ufeff" + buf.getvalue()
+
+
+Лістинг А.2 — AI-діагностика аномалій із Privacy-by-Design та fallback (app/services/diagnostic_service.py):
+  1 from dataclasses import dataclass
+  2 import json
+  3 import logging
+  4 import math
+  5 from typing import Any
+  6 
+  7 import httpx
+  8 
+  9 from app.core.config import settings
+ 10 from app.models.enums import DiscrepancyRuleCode
+ 11 
+ 12 logger = logging.getLogger("smartrack.diagnostics")
+ 13 
+ 14 _FORBIDDEN_PII_KEYS: frozenset[str] = frozenset(
+ 15     {"email", "full_name", "password", "password_hash", "phone", "token", "access_token"}
+ 16 )
+ 17 
+ 18 @dataclass
+ 19 class DiagnosticResult:
+ 20 
+ 21     root_cause: str
+ 22     confidence: float
+ 23     explanation_uk: str
+ 24     recommendation_uk: str
+ 25     suggested_fix: dict[str, Any]
+ 26     provider: str
+ 27 
+ 28 class GeminiDiagnosticClient:
+ 29 
+ 30     def __init__(self, api_key: str, model: str, timeout_sec: float) -> None:
+ 31         self._api_key = api_key
+ 32         self._model = model
+ 33         self._timeout_sec = timeout_sec
+ 34 
+ 35     def analyze(self, rule_code: str, anonymized_context: dict[str, Any]) -> DiagnosticResult | None:
+ 36         if not self._api_key:
+ 37             return None
+ 38 
+ 39         url = (
+ 40             f"https://generativelanguage.googleapis.com/v1beta/models/"
+ 41             f"{self._model}:generateContent?key={self._api_key}"
+ 42         )
+ 43         prompt_text = (
+ 44             "You are the SmartRack IoT discrepancy diagnostics engine. "
+ 45             "Analyze the anonymized compartment telemetry snapshot and return strict JSON with keys: "
+ 46             "root_cause (UPPER_SNAKE_CASE string), confidence (float 0..1), "
+ 47             "explanation_uk (concise Ukrainian technical explanation), "
+ 48             "recommendation_uk (concise Ukrainian operator recommendation), "
+ 49             "suggested_fix (JSON object with key 'action'). "
+ 50             f"Rule: {rule_code}. Snapshot: {json.dumps(anonymized_context, ensure_ascii=False)}"
+ 51         )
+ 52         body = {
+ 53             "contents": [{"parts": [{"text": prompt_text}]}],
+ 54             "generationConfig": {
+ 55                 "temperature": 0.1,
+ 56                 "responseMimeType": "application/json",
+ 57             },
+ 58         }
+ 59         try:
+ 60             with httpx.Client(timeout=self._timeout_sec) as client:
+ 61                 resp = client.post(url, json=body)
+ 62                 resp.raise_for_status()
+ 63                 raw_data = resp.json()
+ 64             text_out = raw_data["candidates"][0]["content"]["parts"][0]["text"]
+ 65             parsed = json.loads(text_out)
+ 66             confidence = max(0.0, min(1.0, float(parsed.get("confidence", 0.85))))
+ 67             suggested = parsed.get("suggested_fix")
+ 68             if not isinstance(suggested, dict):
+ 69                 suggested = {"action": "INSPECT_CELL"}
+ 70             return DiagnosticResult(
+ 71                 root_cause=str(parsed.get("root_cause", rule_code))[:64],
+ 72                 confidence=round(confidence, 3),
+ 73                 explanation_uk=str(parsed.get("explanation_uk", "")),
+ 74                 recommendation_uk=str(parsed.get("recommendation_uk", "")),
+ 75                 suggested_fix=suggested,
+ 76                 provider=f"gemini:{self._model}",
+ 77             )
+ 78         except Exception as exc:
+ 79             logger.warning("Fallback на детермінований аналізатор після помилки Gemini: %s", exc)
+ 80             return None
+ 81 
+ 82 class DiagnosticService:
+ 83 
+ 84     def __init__(self) -> None:
+ 85         self._gemini = GeminiDiagnosticClient(
+ 86             api_key=settings.gemini_api_key,
+ 87             model=settings.gemini_model,
+ 88             timeout_sec=settings.gemini_timeout_sec,
+ 89         )
+ 90 
+ 91     @classmethod
+ 92     def sanitize_context(cls, data: Any) -> Any:
+ 93         if isinstance(data, dict):
+ 94             return {
+ 95                 str(k): cls.sanitize_context(v)
+ 96                 for k, v in data.items()
+ 97                 if str(k).lower() not in _FORBIDDEN_PII_KEYS
+ 98             }
+ 99         if isinstance(data, list):
+100             return [cls.sanitize_context(item) for item in data]
+101         return data
+102 
+103     def diagnose(self, rule_code: str, raw_context: dict[str, Any]) -> DiagnosticResult:
+104         safe_context = self.sanitize_context(raw_context)
+105         llm_result = self._gemini.analyze(rule_code, safe_context)
+106         if llm_result is not None and llm_result.explanation_uk:
+107             return llm_result
+108         return self._deterministic_fallback(rule_code, safe_context)
+109 
+110     def _deterministic_fallback(self, rule_code: str, ctx: dict[str, Any]) -> DiagnosticResult:
+111         cell_code = str(ctx.get("cell_code", "?"))
+112         booking_id = ctx.get("booking_id")
+113         booked_by = str(ctx.get("booked_by_label", "користувач"))
+114 
+115         if rule_code == DiscrepancyRuleCode.DISC_01_CONFIRMED_EMPTY.value:
+116             elapsed = int(ctx.get("elapsed_sec", 0))
+117             return DiagnosticResult(
+118                 root_cause="FICTITIOUS_CHECKIN",
+119                 confidence=round(min(0.96, 0.82 + min(elapsed, 300) / 2000.0), 3),
+120                 explanation_uk=(
+121                     f"Комірка {cell_code} підтверджена як зайнята ({booked_by}), "
+122                     f"однак датчик фіксує порожній стан вже {elapsed} с."
+123                 ),
+124                 recommendation_uk=(
+125                     f"Перевірити фізичну наявність приладу в комірці {cell_code} або скасувати непідтверджене бронювання."
+126                 ),
+127                 suggested_fix={
+128                     "action": "VERIFY_OR_CANCEL_BOOKING",
+129                     "booking_id": booking_id,
+130                     "cell_code": cell_code,
+131                 },
+132                 provider="deterministic_fallback",
+133             )
+134 
+135         if rule_code == DiscrepancyRuleCode.DISC_02_UNBOOKED_OCCUPANCY.value:
+136             height_mm = int(ctx.get("estimated_height_mm", 0))
+137             elapsed = int(ctx.get("elapsed_sec", 0))
+138             return DiagnosticResult(
+139                 root_cause="UNREGISTERED_ITEM",
+140                 confidence=round(min(0.95, 0.80 + min(elapsed, 600) / 4000.0), 3),
+141                 explanation_uk=(
+142                     f"У вільній комірці {cell_code} виявлено незареєстрований предмет висотою ~{height_mm} мм "
+143                     f"без активного бронювання (тривалість {elapsed} с)."
+144                 ),
+145                 recommendation_uk=(
+146                     f"Оглянути вміст комірки {cell_code} та оформити бронювання або вилучити сторонній предмет."
+147                 ),
+148                 suggested_fix={"action": "INSPECT_CELL", "cell_code": cell_code},
+149                 provider="deterministic_fallback",
+150             )
+151 
+152         if rule_code == DiscrepancyRuleCode.DISC_03_NEIGHBOR_SWAP.value:
+153             neighbor_code = str(ctx.get("neighbor_cell_code", "?"))
+154             neighbor_id = ctx.get("neighbor_cell_id")
+155             expected_h = int(ctx.get("expected_height_mm", 0))
+156             neighbor_h = int(ctx.get("neighbor_height_mm", 0))
+157             tolerance = max(int(ctx.get("height_tolerance_mm", 20)), 20)
+158             delta_t = abs(float(ctx.get("time_delta_sec", 0.0)))
+159             height_similarity = (
+160                 math.exp(-((neighbor_h - expected_h) ** 2) / (2.0 * (tolerance**2)))
+161                 if expected_h > 0
+162                 else 0.85
+163             )
+164             time_factor = math.exp(-delta_t / 180.0)
+165             confidence = round(max(0.76, min(0.97, 0.65 + 0.22 * height_similarity + 0.10 * time_factor)), 3)
+166             return DiagnosticResult(
+167                 root_cause="ADJACENT_CELL_MISPLACEMENT",
+168                 confidence=confidence,
+169                 explanation_uk=(
+170                     f"Заброньована комірка {cell_code} залишилась порожньою, тоді як у сусідній вільній комірці "
+171                     f"{neighbor_code} з'явився предмет висотою {neighbor_h} мм (очікувано {expected_h} мм, Δt={int(delta_t)} с)."
+172                 ),
+173                 recommendation_uk=(
+174                     f"Перепризначити бронювання з комірки {cell_code} на сусідню комірку {neighbor_code} одним натисканням."
+175                 ),
+176                 suggested_fix={
+177                     "action": "REASSIGN_BOOKING",
+178                     "booking_id": booking_id,
+179                     "from_cell_id": ctx.get("cell_id"),
+180                     "from_cell_code": cell_code,
+181                     "to_cell_id": neighbor_id,
+182                     "to_cell_code": neighbor_code,
+183                 },
+184                 provider="deterministic_fallback",
+185             )
+186 
+187         if rule_code == DiscrepancyRuleCode.DISC_04_PREMATURE_REMOVAL.value:
+188             return DiagnosticResult(
+189                 root_cause="UNAUTHORIZED_REMOVAL",
+190                 confidence=0.91,
+191                 explanation_uk=(
+192                     f"Із підтвердженої комірки {cell_code} ({booked_by}) фізично вилучено предмет "
+193                     f"до завершення бронювання без підтвердження видачі."
+194                 ),
+195                 recommendation_uk=(
+196                     f"Зв'язатися з користувачем {booked_by} або виконати примусове закриття бронювання."
+197                 ),
+198                 suggested_fix={
+199                     "action": "FORCE_CHECKOUT",
+200                     "booking_id": booking_id,
+201                     "cell_code": cell_code,
+202                 },
+203                 provider="deterministic_fallback",
+204             )
+205 
+206         if rule_code == DiscrepancyRuleCode.DISC_05_NO_SHOW.value:
+207             elapsed_min = int(ctx.get("elapsed_minutes", 15))
+208             return DiagnosticResult(
+209                 root_cause="RESERVATION_NO_SHOW",
+210                 confidence=0.93,
+211                 explanation_uk=(
+212                     f"Бронювання комірки {cell_code} ({booked_by}) не використано впродовж {elapsed_min} хв "
+213                     f"від часу початку, комірка залишається порожньою."
+214                 ),
+215                 recommendation_uk=(
+216                     f"Перевести бронювання у статус EXPIRED та звільнити комірку {cell_code} для інших користувачів."
+217                 ),
+218                 suggested_fix={
+219                     "action": "MARK_NO_SHOW_EXPIRED",
+220                     "booking_id": booking_id,
+221                     "cell_code": cell_code,
+222                 },
+223                 provider="deterministic_fallback",
+224             )
+225 
+226         if rule_code == DiscrepancyRuleCode.DISC_06_DIMENSION_MISMATCH.value:
+227             measured_h = int(ctx.get("estimated_height_mm", 0))
+228             expected_h = int(ctx.get("expected_height_mm", 0))
+229             tolerance = max(int(ctx.get("height_tolerance_mm", 15)), 1)
+230             deviation = abs(measured_h - expected_h)
+231             ratio = deviation / float(tolerance)
+232             confidence = round(min(0.98, 0.75 + 0.08 * min(ratio, 2.8)), 3)
+233             return DiagnosticResult(
+234                 root_cause="WRONG_ITEM_DIMENSION",
+235                 confidence=confidence,
+236                 explanation_uk=(
+237                     f"У комірці {cell_code} виміряна висота предмета ({measured_h} мм) відхиляється від еталонної "
+238                     f"({expected_h} ± {tolerance} мм) на {deviation} мм."
+239                 ),
+240                 recommendation_uk=(
+241                     f"Перевірити відповідність розміщеного приладу в комірці {cell_code} або оновити профіль висоти."
+242                 ),
+243                 suggested_fix={
+244                     "action": "VERIFY_ITEM_IDENTITY",
+245                     "booking_id": booking_id,
+246                     "cell_code": cell_code,
+247                     "deviation_mm": deviation,
+248                 },
+249                 provider="deterministic_fallback",
+250             )
+251 
+252         overstay_min = int(ctx.get("overstay_minutes", 1))
+253         return DiagnosticResult(
+254             root_cause="RESERVATION_OVERSTAY",
+255             confidence=0.94,
+256             explanation_uk=(
+257                 f"Термін бронювання комірки {cell_code} ({booked_by}) завершився {overstay_min} хв тому, "
+258                 f"але предмет фізично залишається всередині."
+259             ),
+260             recommendation_uk=(
+261                 f"Продовжити бронювання для {booked_by} або виконати примусове завершення після перевірки."
+262             ),
+263             suggested_fix={
+264                 "action": "FORCE_CHECKOUT",
+265                 "booking_id": booking_id,
+266                 "cell_code": cell_code,
+267                 "extend_minutes": 60,
+268             },
+269             provider="deterministic_fallback",
+270         )
+
+
+Лістинг А.3 — Рушій правил DISC_01..DISC_07 та розв'язання інцидентів (app/services/discrepancy_service.py, рядки 1–260):
+  1 from datetime import datetime, timedelta, timezone
+  2 from uuid import UUID
+  3 
+  4 from sqlalchemy.orm import Session
+  5 
+  6 from app.core.constants import (
+  7     DEFAULT_CONFIRMED_EMPTY_SEC,
+  8     DEFAULT_NEIGHBOR_WINDOW_SEC,
+  9     DEFAULT_NO_SHOW_MINUTES,
+ 10     DEFAULT_OVERSTAY_GRACE_SEC,
+ 11     DEFAULT_UNBOOKED_SEC,
+ 12 )
+ 13 from app.core.exceptions import EntityNotFoundError, ValidationRuleError
+ 14 from app.models.booking import Booking
+ 15 from app.models.cell import Cell
+ 16 from app.models.discrepancy import Discrepancy
+ 17 from app.models.enums import (
+ 18     AuditActionType,
+ 19     BookingStatus,
+ 20     CellLogicalStatus,
+ 21     CellPhysicalState,
+ 22     DiscrepancyRuleCode,
+ 23     DiscrepancySeverity,
+ 24     DiscrepancyStatus,
+ 25     PlacementEventType,
+ 26 )
+ 27 from app.models.rack import Rack
+ 28 from app.models.user import User
+ 29 from app.repositories.booking_repository import BookingRepository
+ 30 from app.repositories.discrepancy_repository import DiscrepancyRepository
+ 31 from app.repositories.journal_repository import SettingsRepository
+ 32 from app.repositories.rack_repository import CellRepository, RackRepository
+ 33 from app.services.diagnostic_service import DiagnosticService
+ 34 from app.services.ws_manager import ws_manager
+ 35 
+ 36 class DiscrepancyService:
+ 37 
+ 38     def __init__(self, session: Session) -> None:
+ 39         self._session = session
+ 40         self._discrepancies = DiscrepancyRepository(session)
+ 41         self._racks = RackRepository(session)
+ 42         self._cells = CellRepository(session)
+ 43         self._bookings = BookingRepository(session)
+ 44         self._settings = SettingsRepository(session)
+ 45         self._diagnostics = DiagnosticService()
+ 46 
+ 47     def _load_thresholds(self) -> dict[str, int]:
+ 48         setting = self._settings.get_by_key("discrepancy.default_grace_sec")
+ 49         raw = setting.value_json if setting and isinstance(setting.value_json, dict) else {}
+ 50         return {
+ 51             "confirmed_empty_sec": int(raw.get("confirmed_empty_sec", DEFAULT_CONFIRMED_EMPTY_SEC)),
+ 52             "unbooked_sec": int(raw.get("unbooked_sec", DEFAULT_UNBOOKED_SEC)),
+ 53             "neighbor_window_sec": int(raw.get("neighbor_window_sec", DEFAULT_NEIGHBOR_WINDOW_SEC)),
+ 54             "no_show_min": int(raw.get("no_show_min", DEFAULT_NO_SHOW_MINUTES)),
+ 55             "overstay_grace_sec": int(raw.get("overstay_grace_sec", DEFAULT_OVERSTAY_GRACE_SEC)),
+ 56         }
+ 57 
+ 58     def list_discrepancies(
+ 59         self,
+ 60         cell_id: UUID | None = None,
+ 61         rack_id: UUID | None = None,
+ 62         status: str | None = None,
+ 63         severity: str | None = None,
+ 64         rule_code: str | None = None,
+ 65         limit: int = 100,
+ 66     ) -> list[Discrepancy]:
+ 67         return self._discrepancies.list_filtered(
+ 68             cell_id=cell_id,
+ 69             rack_id=rack_id,
+ 70             status=status,
+ 71             severity=severity,
+ 72             rule_code=rule_code,
+ 73             limit=limit,
+ 74         )
+ 75 
+ 76     def get_discrepancy(self, discrepancy_id: UUID) -> Discrepancy:
+ 77         disc = self._discrepancies.get_by_id(discrepancy_id)
+ 78         if disc is None:
+ 79             raise EntityNotFoundError(detail=str(discrepancy_id))
+ 80         return disc
+ 81 
+ 82     def _upsert_discrepancy(
+ 83         self,
+ 84         cell: Cell,
+ 85         rule_code: str,
+ 86         severity: str,
+ 87         context_snapshot: dict,
+ 88         booking_id: UUID | None = None,
+ 89     ) -> tuple[Discrepancy, bool]:
+ 90         existing = self._discrepancies.find_open_by_cell_and_rule(cell.id, rule_code)
+ 91         safe_ctx = DiagnosticService.sanitize_context(context_snapshot)
+ 92         if existing is not None:
+ 93             existing.context_snapshot = safe_ctx
+ 94             existing.severity = severity
+ 95             if booking_id is not None:
+ 96                 existing.booking_id = booking_id
+ 97             return existing, False
+ 98 
+ 99         diag = self._diagnostics.diagnose(rule_code, safe_ctx)
+100         disc = Discrepancy(
+101             cell_id=cell.id,
+102             booking_id=booking_id,
+103             rule_code=rule_code,
+104             severity=severity,
+105             status=DiscrepancyStatus.OPEN.value,
+106             context_snapshot=safe_ctx,
+107             llm_root_cause=diag.root_cause,
+108             llm_confidence=diag.confidence,
+109             llm_explanation_uk=diag.explanation_uk,
+110             llm_recommendation_uk=diag.recommendation_uk,
+111             llm_suggested_fix=diag.suggested_fix,
+112         )
+113         self._session.add(disc)
+114         self._session.flush()
+115         return disc, True
+116 
+117     def _evaluate_cell_rules(
+118         self,
+119         rack: Rack,
+120         cell: Cell,
+121         bookings_by_cell: dict[UUID, list[Booking]],
+122         thresholds: dict[str, int],
+123         now_utc: datetime,
+124     ) -> list[tuple[Discrepancy, bool]]:
+125         findings: list[tuple[Discrepancy, bool]] = []
+126         if cell.physical_state == CellPhysicalState.CALIBRATING.value:
+127             return findings
+128 
+129         cell_bookings = bookings_by_cell.get(cell.id, [])
+130         active_booking: Booking | None = None
+131         overstayed_booking: Booking | None = None
+132         for b in cell_bookings:
+133             if b.start_time <= now_utc <= b.end_time:
+134                 active_booking = b
+135                 break
+136             if b.end_time < now_utc:
+137                 overstayed_booking = b
+138 
+139         last_tr = self._discrepancies.get_latest_transition(cell.id)
+140         est_height = (
+141             max(0, cell.baseline_mm - cell.last_distance_mm)
+142             if cell.last_distance_mm is not None
+143             else 0
+144         )
+145 
+146         if active_booking is not None:
+147             item = active_booking.item
+148             if (
+149                 cell.physical_state == CellPhysicalState.OCCUPIED.value
+150                 and item is not None
+151                 and abs(est_height - item.expected_height_mm) > item.height_tolerance_mm
+152             ):
+153                 dev_mm = abs(est_height - item.expected_height_mm)
+154                 sev = (
+155                     DiscrepancySeverity.HIGH.value
+156                     if dev_mm > item.height_tolerance_mm * 2
+157                     else DiscrepancySeverity.MEDIUM.value
+158                 )
+159                 findings.append(
+160                     self._upsert_discrepancy(
+161                         cell=cell,
+162                         booking_id=active_booking.id,
+163                         rule_code=DiscrepancyRuleCode.DISC_06_DIMENSION_MISMATCH.value,
+164                         severity=sev,
+165                         context_snapshot={
+166                             "rack_code": rack.code,
+167                             "cell_id": str(cell.id),
+168                             "cell_code": cell.cell_code,
+169                             "booking_id": str(active_booking.id),
+170                             "booked_by_label": active_booking.booked_by_label,
+171                             "item_sku": item.sku,
+172                             "expected_height_mm": item.expected_height_mm,
+173                             "height_tolerance_mm": item.height_tolerance_mm,
+174                             "estimated_height_mm": est_height,
+175                             "deviation_mm": dev_mm,
+176                         },
+177                     )
+178                 )
+179 
+180             if cell.physical_state == CellPhysicalState.EMPTY.value:
+181                 neighbors = self._discrepancies.list_adjacent_cells(rack.id, cell.row_index, cell.col_index)
+182                 swap_detected = False
+183                 for nb in neighbors:
+184                     nb_has_booking = any(
+185                         b.start_time <= now_utc <= b.end_time for b in bookings_by_cell.get(nb.id, [])
+186                     )
+187                     if nb.physical_state == CellPhysicalState.OCCUPIED.value and not nb_has_booking:
+188                         nb_tr = self._discrepancies.get_latest_transition(nb.id)
+189                         ref_event = self._discrepancies.get_latest_placement_event(active_booking.id)
+190                         ref_time = ref_event.created_at if ref_event else active_booking.start_time
+191                         nb_time = nb_tr.occurred_at if nb_tr else nb.updated_at
+192                         delta_sec = abs((nb_time - ref_time).total_seconds())
+193                         if delta_sec <= thresholds["neighbor_window_sec"]:
+194                             nb_height = (
+195                                 max(0, nb.baseline_mm - nb.last_distance_mm)
+196                                 if nb.last_distance_mm is not None
+197                                 else 0
+198                             )
+199                             findings.append(
+200                                 self._upsert_discrepancy(
+201                                     cell=cell,
+202                                     booking_id=active_booking.id,
+203                                     rule_code=DiscrepancyRuleCode.DISC_03_NEIGHBOR_SWAP.value,
+204                                     severity=DiscrepancySeverity.HIGH.value,
+205                                     context_snapshot={
+206                                         "rack_code": rack.code,
+207                                         "cell_id": str(cell.id),
+208                                         "cell_code": cell.cell_code,
+209                                         "booking_id": str(active_booking.id),
+210                                         "booked_by_label": active_booking.booked_by_label,
+211                                         "neighbor_cell_id": str(nb.id),
+212                                         "neighbor_cell_code": nb.cell_code,
+213                                         "neighbor_height_mm": nb_height,
+214                                         "expected_height_mm": item.expected_height_mm if item else 0,
+215                                         "height_tolerance_mm": item.height_tolerance_mm if item else 25,
+216                                         "time_delta_sec": round(delta_sec, 1),
+217                                     },
+218                                 )
+219                             )
+220                             swap_detected = True
+221                             break
+222 
+223                 if active_booking.status == BookingStatus.CONFIRMED.value:
+224                     placed_ev = self._discrepancies.get_latest_placement_event(
+225                         active_booking.id,
+226                         PlacementEventType.PLACEMENT_CONFIRMED.value,
+227                     )
+228                     removed_ev = self._discrepancies.get_latest_placement_event(
+229                         active_booking.id,
+230                         PlacementEventType.REMOVAL_CONFIRMED.value,
+231                     )
+232                     premature = (
+233                         last_tr is not None
+234                         and last_tr.from_state == CellPhysicalState.OCCUPIED.value
+235                         and last_tr.to_state == CellPhysicalState.EMPTY.value
+236                         and (placed_ev is None or last_tr.occurred_at >= placed_ev.created_at)
+237                         and (removed_ev is None or removed_ev.created_at < last_tr.occurred_at)
+238                     )
+239                     if premature:
+240                         findings.append(
+241                             self._upsert_discrepancy(
+242                                 cell=cell,
+243                                 booking_id=active_booking.id,
+244                                 rule_code=DiscrepancyRuleCode.DISC_04_PREMATURE_REMOVAL.value,
+245                                 severity=DiscrepancySeverity.HIGH.value,
+246                                 context_snapshot={
+247                                     "rack_code": rack.code,
+248                                     "cell_id": str(cell.id),
+249                                     "cell_code": cell.cell_code,
+250                                     "booking_id": str(active_booking.id),
+251                                     "booked_by_label": active_booking.booked_by_label,
+252                                     "transition_occurred_at": last_tr.occurred_at.isoformat(),
+253                                 },
+254                             )
+255                         )
+256                     elif not swap_detected:
+257                         confirm_ts = placed_ev.created_at if placed_ev else active_booking.created_at
+258                         elapsed_sec = (now_utc - confirm_ts).total_seconds()
+259                         if elapsed_sec >= thresholds["confirmed_empty_sec"]:
+260                             findings.append(
+
+
+Лістинг А.4 — Продовження рушія правил та автовиконання коригувальних дій (app/services/discrepancy_service.py, рядки 261–554):
+261                                 self._upsert_discrepancy(
+262                                     cell=cell,
+263                                     booking_id=active_booking.id,
+264                                     rule_code=DiscrepancyRuleCode.DISC_01_CONFIRMED_EMPTY.value,
+265                                     severity=DiscrepancySeverity.HIGH.value,
+266                                     context_snapshot={
+267                                         "rack_code": rack.code,
+268                                         "cell_id": str(cell.id),
+269                                         "cell_code": cell.cell_code,
+270                                         "booking_id": str(active_booking.id),
+271                                         "booked_by_label": active_booking.booked_by_label,
+272                                         "elapsed_sec": int(elapsed_sec),
+273                                     },
+274                                 )
+275                             )
+276                 elif active_booking.status == BookingStatus.ACTIVE.value and not swap_detected:
+277                     elapsed_min = (now_utc - active_booking.start_time).total_seconds() / 60.0
+278                     if elapsed_min >= thresholds["no_show_min"]:
+279                         findings.append(
+280                             self._upsert_discrepancy(
+281                                 cell=cell,
+282                                 booking_id=active_booking.id,
+283                                 rule_code=DiscrepancyRuleCode.DISC_05_NO_SHOW.value,
+284                                 severity=DiscrepancySeverity.LOW.value,
+285                                 context_snapshot={
+286                                     "rack_code": rack.code,
+287                                     "cell_id": str(cell.id),
+288                                     "cell_code": cell.cell_code,
+289                                     "booking_id": str(active_booking.id),
+290                                     "booked_by_label": active_booking.booked_by_label,
+291                                     "elapsed_minutes": int(elapsed_min),
+292                                 },
+293                             )
+294                         )
+295         elif overstayed_booking is not None and cell.physical_state == CellPhysicalState.OCCUPIED.value:
+296             overstay_sec = (now_utc - overstayed_booking.end_time).total_seconds()
+297             if overstay_sec >= thresholds["overstay_grace_sec"]:
+298                 cell.logical_status = CellLogicalStatus.RESERVED_EXPIRED.value
+299                 findings.append(
+300                     self._upsert_discrepancy(
+301                         cell=cell,
+302                         booking_id=overstayed_booking.id,
+303                         rule_code=DiscrepancyRuleCode.DISC_07_OVERSTAY.value,
+304                         severity=DiscrepancySeverity.MEDIUM.value,
+305                         context_snapshot={
+306                             "rack_code": rack.code,
+307                             "cell_id": str(cell.id),
+308                             "cell_code": cell.cell_code,
+309                             "booking_id": str(overstayed_booking.id),
+310                             "booked_by_label": overstayed_booking.booked_by_label,
+311                             "overstay_minutes": max(1, int(overstay_sec // 60)),
+312                             "estimated_height_mm": est_height,
+313                         },
+314                     )
+315                 )
+316         elif (
+317             cell.physical_state == CellPhysicalState.OCCUPIED.value
+318             and cell.logical_status == CellLogicalStatus.FREE.value
+319         ):
+320             occupied_since = last_tr.occurred_at if (last_tr and last_tr.to_state == CellPhysicalState.OCCUPIED.value) else cell.updated_at
+321             elapsed_sec = (now_utc - occupied_since).total_seconds()
+322             if elapsed_sec >= thresholds["unbooked_sec"]:
+323                 findings.append(
+324                     self._upsert_discrepancy(
+325                         cell=cell,
+326                         booking_id=None,
+327                         rule_code=DiscrepancyRuleCode.DISC_02_UNBOOKED_OCCUPANCY.value,
+328                         severity=DiscrepancySeverity.MEDIUM.value,
+329                         context_snapshot={
+330                             "rack_code": rack.code,
+331                             "cell_id": str(cell.id),
+332                             "cell_code": cell.cell_code,
+333                             "estimated_height_mm": est_height,
+334                             "baseline_mm": cell.baseline_mm,
+335                             "elapsed_sec": int(elapsed_sec),
+336                         },
+337                     )
+338                 )
+339 
+340         return findings
+341 
+342     async def evaluate_all(
+343         self,
+344         rack_id: UUID | None = None,
+345         reference_time: datetime | None = None,
+346     ) -> tuple[list[Discrepancy], list[Discrepancy], int]:
+347         now_utc = reference_time or datetime.now(timezone.utc)
+348         thresholds = self._load_thresholds()
+349 
+350         if rack_id is not None:
+351             rack = self._racks.get_with_cells(rack_id)
+352             if rack is None:
+353                 raise EntityNotFoundError(detail=str(rack_id))
+354             racks = [rack]
+355         else:
+356             racks = [self._racks.get_with_cells(r.id) for r in self._racks.list_all_racks()]
+357             racks = [r for r in racks if r is not None]
+358 
+359         relevant_bookings = self._discrepancies.list_relevant_bookings(rack_id=rack_id)
+360         bookings_by_cell: dict[UUID, list[Booking]] = {}
+361         for booking in relevant_bookings:
+362             bookings_by_cell.setdefault(booking.cell_id, []).append(booking)
+363 
+364         created: list[Discrepancy] = []
+365         updated: list[Discrepancy] = []
+366         evaluated_cells = 0
+367 
+368         for rack in racks:
+369             for cell in rack.cells:
+370                 evaluated_cells += 1
+371                 results = self._evaluate_cell_rules(rack, cell, bookings_by_cell, thresholds, now_utc)
+372                 for disc, is_new in results:
+373                     if is_new:
+374                         created.append(disc)
+375                     else:
+376                         updated.append(disc)
+377 
+378         self._discrepancies.commit_changes()
+379 
+380         for disc in created:
+381             cell = self._cells.get_by_id(disc.cell_id)
+382             if cell is None:
+383                 continue
+384             rack = self._racks.get_by_id(cell.rack_id)
+385             if rack is None:
+386                 continue
+387             await ws_manager.broadcast(
+388                 [str(rack.id), rack.code],
+389                 {
+390                     "event": "DISCREPANCY_DETECTED",
+391                     "discrepancy_id": str(disc.id),
+392                     "rack_code": rack.code,
+393                     "cell_code": cell.cell_code,
+394                     "rule_code": disc.rule_code,
+395                     "severity": disc.severity,
+396                     "llm_root_cause": disc.llm_root_cause,
+397                     "llm_explanation_uk": disc.llm_explanation_uk,
+398                 },
+399             )
+400 
+401         return created, updated, evaluated_cells
+402 
+403     async def evaluate_cell_realtime(
+404         self,
+405         rack: Rack,
+406         cell: Cell,
+407         recorded_at: datetime,
+408     ) -> list[Discrepancy]:
+409         thresholds = self._load_thresholds()
+410         relevant_bookings = self._discrepancies.list_relevant_bookings(rack_id=rack.id)
+411         bookings_by_cell: dict[UUID, list[Booking]] = {}
+412         for booking in relevant_bookings:
+413             bookings_by_cell.setdefault(booking.cell_id, []).append(booking)
+414 
+415         target_cells = [cell]
+416         if cell.physical_state == CellPhysicalState.OCCUPIED.value:
+417             target_cells.extend(
+418                 self._discrepancies.list_adjacent_cells(rack.id, cell.row_index, cell.col_index)
+419             )
+420 
+421         created: list[Discrepancy] = []
+422         for candidate in target_cells:
+423             results = self._evaluate_cell_rules(rack, candidate, bookings_by_cell, thresholds, recorded_at)
+424             for disc, is_new in results:
+425                 if is_new:
+426                     created.append(disc)
+427 
+428         if created:
+429             self._discrepancies.commit_changes()
+430             for disc in created:
+431                 c = self._cells.get_by_id(disc.cell_id)
+432                 await ws_manager.broadcast(
+433                     [str(rack.id), rack.code],
+434                     {
+435                         "event": "DISCREPANCY_DETECTED",
+436                         "discrepancy_id": str(disc.id),
+437                         "rack_code": rack.code,
+438                         "cell_code": c.cell_code if c else cell.cell_code,
+439                         "rule_code": disc.rule_code,
+440                         "severity": disc.severity,
+441                         "llm_root_cause": disc.llm_root_cause,
+442                         "llm_explanation_uk": disc.llm_explanation_uk,
+443                     },
+444                 )
+445         return created
+446 
+447     def rediagnose_discrepancy(self, discrepancy_id: UUID) -> tuple[Discrepancy, str]:
+448         disc = self.get_discrepancy(discrepancy_id)
+449         diag = self._diagnostics.diagnose(disc.rule_code, disc.context_snapshot or {})
+450         disc.llm_root_cause = diag.root_cause
+451         disc.llm_confidence = diag.confidence
+452         disc.llm_explanation_uk = diag.explanation_uk
+453         disc.llm_recommendation_uk = diag.recommendation_uk
+454         disc.llm_suggested_fix = diag.suggested_fix
+455         self._discrepancies.commit_changes(disc)
+456         return disc, diag.provider
+457 
+458     def _apply_suggested_action(self, disc: Discrepancy) -> str | None:
+459         fix = disc.llm_suggested_fix or {}
+460         action = str(fix.get("action", "")).upper()
+461         if not action:
+462             return None
+463 
+464         if action == "REASSIGN_BOOKING":
+465             booking_id_raw = fix.get("booking_id") or (str(disc.booking_id) if disc.booking_id else None)
+466             to_cell_id_raw = fix.get("to_cell_id")
+467             if not booking_id_raw or not to_cell_id_raw:
+468                 return None
+469             booking = self._bookings.get_detailed(UUID(str(booking_id_raw)))
+470             to_cell = self._cells.get_by_id(UUID(str(to_cell_id_raw)))
+471             if booking is None or to_cell is None:
+472                 return None
+473             old_cell = booking.cell
+474             booking.cell_id = to_cell.id
+475             if old_cell is not None:
+476                 old_cell.logical_status = CellLogicalStatus.FREE.value
+477             to_cell.logical_status = (
+478                 CellLogicalStatus.CONFIRMED_OCCUPIED.value
+479                 if booking.status == BookingStatus.CONFIRMED.value
+480                 else CellLogicalStatus.RESERVED_AWAITING.value
+481             )
+482             return f"REASSIGN_BOOKING:{old_cell.cell_code if old_cell else '?'}->{to_cell.cell_code}"
+483 
+484         if action == "MARK_NO_SHOW_EXPIRED" and disc.booking_id is not None:
+485             booking = self._bookings.get_detailed(disc.booking_id)
+486             if booking is not None:
+487                 booking.status = BookingStatus.EXPIRED.value
+488                 if booking.cell is not None:
+489                     booking.cell.logical_status = CellLogicalStatus.FREE.value
+490                 return "MARK_NO_SHOW_EXPIRED"
+491 
+492         if action == "FORCE_CHECKOUT" and disc.booking_id is not None:
+493             booking = self._bookings.get_detailed(disc.booking_id)
+494             if booking is not None:
+495                 booking.status = BookingStatus.COMPLETED.value
+496                 if booking.cell is not None:
+497                     booking.cell.logical_status = CellLogicalStatus.FREE.value
+498                 return "FORCE_CHECKOUT"
+499 
+500         if action == "EXTEND_BOOKING" and disc.booking_id is not None:
+501             booking = self._bookings.get_detailed(disc.booking_id)
+502             if booking is not None:
+503                 extend_min = int(fix.get("extend_minutes", 60))
+504                 booking.end_time = max(booking.end_time, datetime.now(timezone.utc)) + timedelta(minutes=extend_min)
+505                 if booking.cell is not None:
+506                     booking.cell.logical_status = CellLogicalStatus.CONFIRMED_OCCUPIED.value
+507                 return f"EXTEND_BOOKING:+{extend_min}m"
+508 
+509         return None
+510 
+511     def resolve_discrepancy(
+512         self,
+513         discrepancy_id: UUID,
+514         actor_user: User,
+515         target_status: str,
+516         apply_suggested_fix: bool = False,
+517         resolution_note: str | None = None,
+518     ) -> tuple[Discrepancy, str | None]:
+519         disc = self.get_discrepancy(discrepancy_id)
+520         if disc.status != DiscrepancyStatus.OPEN.value:
+521             raise ValidationRuleError(message_key="discrepancy_already_closed")
+522 
+523         applied_action: str | None = None
+524         if target_status == DiscrepancyStatus.RESOLVED.value and apply_suggested_fix:
+525             applied_action = self._apply_suggested_action(disc)
+526 
+527         disc.status = target_status
+528         disc.resolved_at = datetime.now(timezone.utc)
+529         disc.resolved_by_id = actor_user.id
+530 
+531         ctx = dict(disc.context_snapshot or {})
+532         if resolution_note:
+533             ctx["resolution_note"] = resolution_note
+534         if applied_action:
+535             ctx["applied_action"] = applied_action
+536         disc.context_snapshot = ctx
+537 
+538         audit_action = (
+539             AuditActionType.DISCREPANCY_RESOLVED.value
+540             if target_status == DiscrepancyStatus.RESOLVED.value
+541             else AuditActionType.DISCREPANCY_IGNORED.value
+542         )
+543         self._settings.record_audit_event(
+544             action_type=audit_action,
+545             target_entity=f"discrepancy:{disc.id}",
+546             actor_user_id=actor_user.id,
+547             details_json={
+548                 "rule_code": disc.rule_code,
+549                 "status": target_status,
+550                 "applied_action": applied_action,
+551             },
+552         )
+553         self._discrepancies.commit_changes(disc)
+554         return disc, applied_action
+
+
+================================================================================
+ДОДАТОК Б
+================================================================================
+Лістинги програмного коду функцій адміністрування, резервного копіювання, експорту/імпорту та керування сертифікатами X.509.
+
+Лістинг Б.1 — Сервіс адміністрування, утримання даних та резервного копіювання (app/services/admin_service.py, рядки 1–250):
+  1 from datetime import datetime, timedelta, timezone
+  2 import hashlib
+  3 import json
+  4 from pathlib import Path
+  5 import secrets
+  6 from typing import Any
+  7 from uuid import UUID
+  8 
+  9 from sqlalchemy.exc import SQLAlchemyError
+ 10 from sqlalchemy.orm import Session
+ 11 
+ 12 from app.core.config import settings
+ 13 from app.core.constants import (
+ 14     BACKUP_SCHEMA_VERSION,
+ 15     DEFAULT_ARCHIVE_RETENTION_DAYS,
+ 16     DEFAULT_TELEMETRY_RETENTION_DAYS,
+ 17     PUBLIC_LABEL_PREFIX,
+ 18 )
+ 19 from app.core.exceptions import (
+ 20     DatabaseOperationError,
+ 21     DuplicateEntityError,
+ 22     EntityNotFoundError,
+ 23     ValidationRuleError,
+ 24 )
+ 25 from app.core.security import PasswordHasher
+ 26 from app.models.administration import AuditLog, SystemSetting
+ 27 from app.models.enums import AuditActionType, DiscrepancyStatus, UserRole
+ 28 from app.models.item import Item
+ 29 from app.models.user import User
+ 30 from app.repositories.admin_repository import AdminRepository, CertificateRepository
+ 31 from app.repositories.discrepancy_repository import DiscrepancyRepository
+ 32 from app.repositories.journal_repository import SettingsRepository
+ 33 from app.repositories.rack_repository import ItemRepository, RackRepository
+ 34 from app.repositories.user_repository import UserRepository
+ 35 from app.services.certificate_service import CertificateService
+ 36 from app.services.ws_manager import ws_manager
+ 37 
+ 38 class AdminService:
+ 39 
+ 40     def __init__(self, session: Session) -> None:
+ 41         self._session = session
+ 42         self._admin = AdminRepository(session)
+ 43         self._users = UserRepository(session)
+ 44         self._racks = RackRepository(session)
+ 45         self._items = ItemRepository(session)
+ 46         self._settings = SettingsRepository(session)
+ 47         self._discrepancies = DiscrepancyRepository(session)
+ 48         self._certs = CertificateRepository(session)
+ 49 
+ 50     @staticmethod
+ 51     def compute_checksum(data: dict[str, Any]) -> str:
+ 52         canonical = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+ 53         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+ 54 
+ 55     @staticmethod
+ 56     def _backups_path() -> Path:
+ 57         base = Path(settings.backups_dir)
+ 58         if not base.is_absolute():
+ 59             base = Path(__file__).resolve().parent.parent.parent / base
+ 60         base.mkdir(parents=True, exist_ok=True)
+ 61         return base
+ 62 
+ 63     def create_staff_user(
+ 64         self,
+ 65         email: str,
+ 66         full_name: str,
+ 67         password: str,
+ 68         role: str,
+ 69         preferred_locale: str,
+ 70         unit_system: str,
+ 71         tz_name: str,
+ 72         actor_user: User,
+ 73     ) -> User:
+ 74         normalized_email = email.strip().lower()
+ 75         if self._users.get_by_email(normalized_email) is not None:
+ 76             raise DuplicateEntityError(detail="email")
+ 77 
+ 78         public_label = f"{PUBLIC_LABEL_PREFIX}{secrets.token_hex(3).upper()}"
+ 79         user = User(
+ 80             email=normalized_email,
+ 81             full_name=full_name.strip(),
+ 82             public_label=public_label,
+ 83             password_hash=PasswordHasher.hash_password(password),
+ 84             role=role,
+ 85             preferred_locale=preferred_locale,
+ 86             unit_system=unit_system,
+ 87             timezone=tz_name,
+ 88             gdpr_consent_at=datetime.now(timezone.utc),
+ 89         )
+ 90         created = self._users.add_and_commit(user)
+ 91         self._settings.record_audit_event(
+ 92             action_type=AuditActionType.USER_CREATED_BY_ADMIN.value,
+ 93             target_entity=f"user:{created.id}",
+ 94             actor_user_id=actor_user.id,
+ 95             details_json={"role": role, "public_label": created.public_label},
+ 96         )
+ 97         self._users.commit_changes(created)
+ 98         return created
+ 99 
+100     def set_user_active_status(self, user_id: UUID, is_active: bool, actor_user: User) -> User:
+101         user = self._users.get_by_id(user_id)
+102         if user is None:
+103             raise EntityNotFoundError(detail=str(user_id))
+104         if user.id == actor_user.id and not is_active:
+105             raise ValidationRuleError(message_key="cannot_deactivate_self")
+106         if user.role == UserRole.ADMIN.value and user.is_active and not is_active:
+107             if self._admin.count_active_admins() <= 1:
+108                 raise ValidationRuleError(message_key="cannot_modify_last_admin")
+109 
+110         user.is_active = is_active
+111         self._settings.record_audit_event(
+112             action_type=AuditActionType.USER_STATUS_CHANGED.value,
+113             target_entity=f"user:{user.id}",
+114             actor_user_id=actor_user.id,
+115             details_json={"is_active": is_active},
+116         )
+117         self._users.commit_changes(user)
+118         return user
+119 
+120     def reset_user_password(self, user_id: UUID, new_password: str, actor_user: User) -> User:
+121         user = self._users.get_by_id(user_id)
+122         if user is None:
+123             raise EntityNotFoundError(detail=str(user_id))
+124         user.password_hash = PasswordHasher.hash_password(new_password)
+125         self._settings.record_audit_event(
+126             action_type=AuditActionType.USER_PASSWORD_RESET.value,
+127             target_entity=f"user:{user.id}",
+128             actor_user_id=actor_user.id,
+129         )
+130         self._users.commit_changes(user)
+131         return user
+132 
+133     def list_audit_logs(
+134         self,
+135         action_type: str | None = None,
+136         actor_user_id: UUID | None = None,
+137         since: datetime | None = None,
+138         until: datetime | None = None,
+139         limit: int = 100,
+140     ) -> list[AuditLog]:
+141         return self._admin.list_audit_logs(
+142             action_type=action_type,
+143             actor_user_id=actor_user_id,
+144             since=since,
+145             until=until,
+146             limit=limit,
+147         )
+148 
+149     def get_system_health(self) -> dict:
+150         row_counts = self._admin.get_table_row_counts()
+151         racks = self._racks.list_all_racks()
+152         open_discs = self._discrepancies.list_filtered(status=DiscrepancyStatus.OPEN.value, limit=500)
+153         certs = self._certs.list_all_ordered()
+154         now_utc = datetime.now(timezone.utc)
+155 
+156         active_certs = 0
+157         expiring_certs = 0
+158         for cert in certs:
+159             eff_status, _days = CertificateService.compute_effective_status(cert, now_utc)
+160             if eff_status == "ACTIVE":
+161                 active_certs += 1
+162             elif eff_status == "EXPIRING_SOON":
+163                 active_certs += 1
+164                 expiring_certs += 1
+165 
+166         ws_connections = sum(len(conns) for conns in ws_manager._connections.values())
+167         return {
+168             "status": "ok",
+169             "checked_at_utc": now_utc,
+170             "table_row_counts": row_counts,
+171             "racks_total": len(racks),
+172             "racks_online": sum(1 for r in racks if r.status == "ONLINE"),
+173             "open_discrepancies": len(open_discs),
+174             "active_ws_connections": ws_connections,
+175             "active_certificates": active_certs,
+176             "expiring_soon_certificates": expiring_certs,
+177         }
+178 
+179     def purge_expired_data(
+180         self,
+181         actor_user: User,
+182         dry_run: bool = True,
+183         telemetry_retention_days: int | None = None,
+184         archive_retention_days: int | None = None,
+185         include_archives: bool = False,
+186     ) -> dict:
+187         setting = self._settings.get_by_key("telemetry.retention_days")
+188         configured_days = (
+189             int(setting.value_json.get("days", DEFAULT_TELEMETRY_RETENTION_DAYS))
+190             if setting and isinstance(setting.value_json, dict)
+191             else DEFAULT_TELEMETRY_RETENTION_DAYS
+192         )
+193         tel_days = telemetry_retention_days if telemetry_retention_days is not None else configured_days
+194         arch_days = archive_retention_days if archive_retention_days is not None else DEFAULT_ARCHIVE_RETENTION_DAYS
+195 
+196         now_utc = datetime.now(timezone.utc)
+197         tel_cutoff = now_utc - timedelta(days=tel_days)
+198         arch_cutoff = now_utc - timedelta(days=arch_days)
+199 
+200         tel_count = self._admin.purge_telemetry_before(tel_cutoff, dry_run=dry_run)
+201         tr_count = 0
+202         pe_count = 0
+203         if include_archives:
+204             tr_count, pe_count = self._admin.purge_archives_before(arch_cutoff, dry_run=dry_run)
+205 
+206         if not dry_run:
+207             self._settings.record_audit_event(
+208                 action_type=AuditActionType.DATA_RETENTION_PURGED.value,
+209                 target_entity="system:retention",
+210                 actor_user_id=actor_user.id,
+211                 details_json={
+212                     "telemetry_deleted": tel_count,
+213                     "transitions_deleted": tr_count,
+214                     "placement_events_deleted": pe_count,
+215                     "telemetry_retention_days": tel_days,
+216                 },
+217             )
+218             self._settings.commit_changes()
+219 
+220         return {
+221             "dry_run": dry_run,
+222             "telemetry_retention_days": tel_days,
+223             "archive_retention_days": arch_days,
+224             "telemetry_readings_affected": tel_count,
+225             "state_transitions_affected": tr_count,
+226             "placement_events_affected": pe_count,
+227             "executed_at_utc": now_utc,
+228         }
+229 
+230     def export_bundle(
+231         self,
+232         actor_user: User,
+233         include_settings: bool = True,
+234         include_items: bool = True,
+235         include_racks: bool = True,
+236         record_audit: bool = True,
+237     ) -> dict[str, Any]:
+238         sections: dict[str, Any] = {}
+239         if include_settings:
+240             sections["system_settings"] = [
+241                 {
+242                     "key": s.key,
+243                     "value_json": s.value_json,
+244                     "category": s.category,
+245                     "description_uk": s.description_uk,
+246                 }
+247                 for s in self._settings.list_all_settings()
+248             ]
+249         if include_items:
+250             sections["items"] = [
+
+
+Лістинг Б.2 — Продовження сервісу експорту, бекапів та транзакційного імпорту (app/services/admin_service.py, рядки 251–474):
+251                 {
+252                     "sku": i.sku,
+253                     "name_uk": i.name_uk,
+254                     "name_en": i.name_en,
+255                     "category": i.category,
+256                     "expected_height_mm": i.expected_height_mm,
+257                     "height_tolerance_mm": i.height_tolerance_mm,
+258                     "description": i.description,
+259                     "is_active": i.is_active,
+260                 }
+261                 for i in self._items.list_active(include_inactive=True)
+262             ]
+263         if include_racks:
+264             racks_data = []
+265             for r in self._racks.list_all_racks():
+266                 full_r = self._racks.get_with_cells(r.id)
+267                 if full_r is None:
+268                     continue
+269                 racks_data.append(
+270                     {
+271                         "code": full_r.code,
+272                         "name": full_r.name,
+273                         "location": full_r.location,
+274                         "rows_count": full_r.rows_count,
+275                         "cols_count": full_r.cols_count,
+276                         "ble_mac_address": full_r.ble_mac_address,
+277                         "firmware_version": full_r.firmware_version,
+278                         "status": full_r.status,
+279                         "cells": [
+280                             {
+281                                 "cell_code": c.cell_code,
+282                                 "row_index": c.row_index,
+283                                 "col_index": c.col_index,
+284                                 "baseline_mm": c.baseline_mm,
+285                                 "max_height_mm": c.max_height_mm,
+286                                 "threshold_delta_mm": c.threshold_delta_mm,
+287                                 "hysteresis_mm": c.hysteresis_mm,
+288                                 "debounce_ms": c.debounce_ms,
+289                             }
+290                             for c in full_r.cells
+291                         ],
+292                     }
+293                 )
+294             sections["racks"] = racks_data
+295 
+296         checksum = self.compute_checksum(sections)
+297         now_utc = datetime.now(timezone.utc)
+298         bundle = {
+299             "schema_version": BACKUP_SCHEMA_VERSION,
+300             "exported_at_utc": now_utc.isoformat().replace("+00:00", "Z"),
+301             "sha256_checksum": checksum,
+302             "data": sections,
+303         }
+304         if record_audit:
+305             self._settings.record_audit_event(
+306                 action_type=AuditActionType.DATA_EXPORTED.value,
+307                 target_entity="system:export",
+308                 actor_user_id=actor_user.id,
+309                 details_json={"sha256_checksum": checksum},
+310             )
+311             self._settings.commit_changes()
+312         return bundle
+313 
+314     def create_backup(self, actor_user: User) -> dict[str, Any]:
+315         bundle = self.export_bundle(actor_user=actor_user, record_audit=False)
+316         now_utc = datetime.now(timezone.utc)
+317         backup_id = f"bkp-{now_utc.strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(3)}"
+318         target_file = self._backups_path() / f"{backup_id}.json"
+319         serialized = json.dumps(bundle, ensure_ascii=False, indent=2)
+320         target_file.write_text(serialized, encoding="utf-8")
+321 
+322         self._settings.record_audit_event(
+323             action_type=AuditActionType.BACKUP_CREATED.value,
+324             target_entity=f"backup:{backup_id}",
+325             actor_user_id=actor_user.id,
+326             details_json={"sha256_checksum": bundle["sha256_checksum"], "size_bytes": target_file.stat().st_size},
+327         )
+328         self._settings.commit_changes()
+329 
+330         return {
+331             "backup_id": backup_id,
+332             "filename": target_file.name,
+333             "size_bytes": target_file.stat().st_size,
+334             "sha256_checksum": bundle["sha256_checksum"],
+335             "created_at_utc": now_utc,
+336             "settings_count": len(bundle["data"].get("system_settings", [])),
+337             "items_count": len(bundle["data"].get("items", [])),
+338             "racks_count": len(bundle["data"].get("racks", [])),
+339         }
+340 
+341     def list_backups(self) -> list[dict[str, Any]]:
+342         backups_dir = self._backups_path()
+343         entries: list[dict[str, Any]] = []
+344         for path in sorted(backups_dir.glob("bkp-*.json"), reverse=True):
+345             try:
+346                 content = json.loads(path.read_text(encoding="utf-8"))
+347                 data = content.get("data", {})
+348                 entries.append(
+349                     {
+350                         "backup_id": path.stem,
+351                         "filename": path.name,
+352                         "size_bytes": path.stat().st_size,
+353                         "sha256_checksum": content.get("sha256_checksum", ""),
+354                         "created_at_utc": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc),
+355                         "settings_count": len(data.get("system_settings", [])),
+356                         "items_count": len(data.get("items", [])),
+357                         "racks_count": len(data.get("racks", [])),
+358                     }
+359                 )
+360             except (ValueError, OSError):
+361                 continue
+362         return entries
+363 
+364     def load_backup_bundle(self, backup_id: str) -> dict[str, Any]:
+365         safe_id = Path(backup_id).name
+366         if safe_id != backup_id or not safe_id.startswith("bkp-"):
+367             raise EntityNotFoundError(message_key="backup_not_found", detail=backup_id)
+368         target_file = self._backups_path() / f"{safe_id}.json"
+369         if not target_file.is_file():
+370             raise EntityNotFoundError(message_key="backup_not_found", detail=backup_id)
+371         return json.loads(target_file.read_text(encoding="utf-8"))
+372 
+373     def import_bundle(
+374         self,
+375         data: dict[str, Any],
+376         actor_user: User,
+377         expected_checksum: str | None = None,
+378         dry_run: bool = False,
+379     ) -> dict[str, Any]:
+380         actual_checksum = self.compute_checksum(data)
+381         if expected_checksum is not None and actual_checksum != expected_checksum.strip().lower():
+382             raise ValidationRuleError(message_key="invalid_checksum")
+383 
+384         settings_upserted = 0
+385         items_created = 0
+386         items_updated = 0
+387         racks_updated = 0
+388 
+389         try:
+390             for s_row in data.get("system_settings", []):
+391                 key = str(s_row["key"]).strip()
+392                 existing_s = self._settings.get_by_key(key)
+393                 if not dry_run:
+394                     if existing_s is not None:
+395                         existing_s.value_json = s_row["value_json"]
+396                         existing_s.category = str(s_row.get("category", existing_s.category))
+397                         existing_s.description_uk = str(s_row.get("description_uk", existing_s.description_uk))
+398                         existing_s.updated_by_id = actor_user.id
+399                     else:
+400                         self._session.add(
+401                             SystemSetting(
+402                                 key=key,
+403                                 value_json=s_row["value_json"],
+404                                 category=str(s_row.get("category", "general")),
+405                                 description_uk=str(s_row.get("description_uk", key)),
+406                                 updated_by_id=actor_user.id,
+407                             )
+408                         )
+409                 settings_upserted += 1
+410 
+411             for i_row in data.get("items", []):
+412                 sku = str(i_row["sku"]).strip()
+413                 existing_i = self._items.get_by_sku(sku)
+414                 if existing_i is not None:
+415                     if not dry_run:
+416                         existing_i.name_uk = str(i_row["name_uk"]).strip()
+417                         existing_i.name_en = str(i_row["name_en"]).strip()
+418                         existing_i.category = str(i_row["category"]).strip()
+419                         existing_i.expected_height_mm = int(i_row["expected_height_mm"])
+420                         existing_i.height_tolerance_mm = int(i_row["height_tolerance_mm"])
+421                         existing_i.description = i_row.get("description")
+422                         existing_i.is_active = bool(i_row.get("is_active", True))
+423                     items_updated += 1
+424                 else:
+425                     if not dry_run:
+426                         self._session.add(
+427                             Item(
+428                                 sku=sku,
+429                                 name_uk=str(i_row["name_uk"]).strip(),
+430                                 name_en=str(i_row["name_en"]).strip(),
+431                                 category=str(i_row["category"]).strip(),
+432                                 expected_height_mm=int(i_row["expected_height_mm"]),
+433                                 height_tolerance_mm=int(i_row["height_tolerance_mm"]),
+434                                 description=i_row.get("description"),
+435                                 is_active=bool(i_row.get("is_active", True)),
+436                             )
+437                         )
+438                     items_created += 1
+439 
+440             for r_row in data.get("racks", []):
+441                 rack = self._racks.get_by_code(str(r_row["code"]).strip())
+442                 if rack is not None:
+443                     if not dry_run:
+444                         rack.name = str(r_row.get("name", rack.name)).strip()
+445                         rack.location = str(r_row.get("location", rack.location)).strip()
+446                         rack.firmware_version = str(r_row.get("firmware_version", rack.firmware_version)).strip()
+447                     racks_updated += 1
+448 
+449             if not dry_run:
+450                 self._settings.record_audit_event(
+451                     action_type=AuditActionType.DATA_IMPORTED.value,
+452                     target_entity="system:import",
+453                     actor_user_id=actor_user.id,
+454                     details_json={
+455                         "sha256_checksum": actual_checksum,
+456                         "settings_upserted": settings_upserted,
+457                         "items_created": items_created,
+458                         "items_updated": items_updated,
+459                         "racks_updated": racks_updated,
+460                     },
+461                 )
+462                 self._session.commit()
+463         except SQLAlchemyError as exc:
+464             self._session.rollback()
+465             raise DatabaseOperationError() from exc
+466 
+467         return {
+468             "dry_run": dry_run,
+469             "sha256_checksum": actual_checksum,
+470             "settings_upserted": settings_upserted,
+471             "items_created": items_created,
+472             "items_updated": items_updated,
+473             "racks_updated": racks_updated,
+474         }
+
+
+Лістинг Б.3 — Сервіс керування X.509-сертифікатами (app/services/certificate_service.py):
+  1 from datetime import datetime, timedelta, timezone
+  2 from uuid import UUID
+  3 
+  4 from cryptography import x509
+  5 from cryptography.hazmat.primitives import hashes, serialization
+  6 from cryptography.hazmat.primitives.asymmetric import ec
+  7 from cryptography.x509.oid import NameOID
+  8 from sqlalchemy.orm import Session
+  9 
+ 10 from app.core.constants import CERT_EXPIRING_SOON_DAYS, DEFAULT_CERT_VALIDITY_DAYS
+ 11 from app.core.exceptions import EntityNotFoundError, ValidationRuleError
+ 12 from app.models.certificate import ManagedCertificate
+ 13 from app.models.enums import AuditActionType, CertificateStatus
+ 14 from app.models.user import User
+ 15 from app.repositories.admin_repository import CertificateRepository
+ 16 from app.repositories.journal_repository import SettingsRepository
+ 17 from app.repositories.rack_repository import RackRepository
+ 18 
+ 19 _ISSUER_CN = "SmartRack Internal Root CA"
+ 20 
+ 21 class CertificateService:
+ 22 
+ 23     def __init__(self, session: Session) -> None:
+ 24         self._certs = CertificateRepository(session)
+ 25         self._racks = RackRepository(session)
+ 26         self._settings = SettingsRepository(session)
+ 27 
+ 28     @staticmethod
+ 29     def compute_effective_status(cert: ManagedCertificate, now_utc: datetime | None = None) -> tuple[str, int]:
+ 30         now = now_utc or datetime.now(timezone.utc)
+ 31         delta_days = int((cert.not_after - now).total_seconds() // 86400)
+ 32         if cert.status == CertificateStatus.REVOKED.value or cert.revoked_at is not None:
+ 33             return CertificateStatus.REVOKED.value, delta_days
+ 34         if cert.not_after <= now:
+ 35             return CertificateStatus.EXPIRED.value, delta_days
+ 36         if delta_days <= CERT_EXPIRING_SOON_DAYS:
+ 37             return "EXPIRING_SOON", delta_days
+ 38         return CertificateStatus.ACTIVE.value, delta_days
+ 39 
+ 40     def list_certificates(self) -> list[ManagedCertificate]:
+ 41         return self._certs.list_all_ordered()
+ 42 
+ 43     def get_certificate(self, cert_id: UUID) -> ManagedCertificate:
+ 44         cert = self._certs.get_by_id(cert_id)
+ 45         if cert is None:
+ 46             raise EntityNotFoundError(detail=str(cert_id))
+ 47         return cert
+ 48 
+ 49     def _build_x509_pair(
+ 50         self,
+ 51         common_name: str,
+ 52         validity_days: int,
+ 53     ) -> tuple[str, str, str, str, datetime, datetime]:
+ 54         now_utc = datetime.now(timezone.utc)
+ 55         not_after = now_utc + timedelta(days=validity_days)
+ 56 
+ 57         private_key = ec.generate_private_key(ec.SECP256R1())
+ 58         subject = x509.Name(
+ 59             [
+ 60                 x509.NameAttribute(NameOID.COUNTRY_NAME, "UA"),
+ 61                 x509.NameAttribute(NameOID.ORGANIZATION_NAME, "NURE SmartRack"),
+ 62                 x509.NameAttribute(NameOID.COMMON_NAME, common_name),
+ 63             ]
+ 64         )
+ 65         issuer = x509.Name(
+ 66             [
+ 67                 x509.NameAttribute(NameOID.COUNTRY_NAME, "UA"),
+ 68                 x509.NameAttribute(NameOID.ORGANIZATION_NAME, "NURE SmartRack"),
+ 69                 x509.NameAttribute(NameOID.COMMON_NAME, _ISSUER_CN),
+ 70             ]
+ 71         )
+ 72         serial_int = x509.random_serial_number()
+ 73         cert_obj = (
+ 74             x509.CertificateBuilder()
+ 75             .subject_name(subject)
+ 76             .issuer_name(issuer)
+ 77             .public_key(private_key.public_key())
+ 78             .serial_number(serial_int)
+ 79             .not_valid_before(now_utc)
+ 80             .not_valid_after(not_after)
+ 81             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+ 82             .add_extension(
+ 83                 x509.SubjectAlternativeName([x509.DNSName(common_name)]),
+ 84                 critical=False,
+ 85             )
+ 86             .sign(private_key, hashes.SHA256())
+ 87         )
+ 88 
+ 89         cert_pem = cert_obj.public_bytes(serialization.Encoding.PEM).decode("utf-8")
+ 90         key_pem = private_key.private_bytes(
+ 91             encoding=serialization.Encoding.PEM,
+ 92             format=serialization.PrivateFormat.PKCS8,
+ 93             encryption_algorithm=serialization.NoEncryption(),
+ 94         ).decode("utf-8")
+ 95         fingerprint = cert_obj.fingerprint(hashes.SHA256()).hex()
+ 96         serial_hex = format(serial_int, "x")
+ 97         return cert_pem, key_pem, serial_hex, fingerprint, now_utc, not_after
+ 98 
+ 99     def issue_certificate(
+100         self,
+101         common_name: str,
+102         cert_type: str,
+103         actor_user: User,
+104         validity_days: int = DEFAULT_CERT_VALIDITY_DAYS,
+105         rack_id: UUID | None = None,
+106     ) -> tuple[ManagedCertificate, str]:
+107         if rack_id is not None and self._racks.get_by_id(rack_id) is None:
+108             raise EntityNotFoundError(detail=str(rack_id))
+109 
+110         cn = common_name.strip()
+111         cert_pem, key_pem, serial_hex, fingerprint, not_before, not_after = self._build_x509_pair(
+112             common_name=cn,
+113             validity_days=validity_days,
+114         )
+115         record = ManagedCertificate(
+116             common_name=cn,
+117             cert_type=cert_type,
+118             rack_id=rack_id,
+119             serial_number=serial_hex,
+120             fingerprint_sha256=fingerprint,
+121             issuer_cn=_ISSUER_CN,
+122             certificate_pem=cert_pem,
+123             not_before=not_before,
+124             not_after=not_after,
+125             status=CertificateStatus.ACTIVE.value,
+126             issued_by_id=actor_user.id,
+127         )
+128         created = self._certs.add_and_commit(record)
+129         self._settings.record_audit_event(
+130             action_type=AuditActionType.CERTIFICATE_ISSUED.value,
+131             target_entity=f"certificate:{created.common_name}",
+132             actor_user_id=actor_user.id,
+133             details_json={"cert_type": cert_type, "fingerprint_sha256": fingerprint},
+134         )
+135         self._certs.commit_changes(created)
+136         return created, key_pem
+137 
+138     def revoke_certificate(self, cert_id: UUID, actor_user: User) -> ManagedCertificate:
+139         cert = self.get_certificate(cert_id)
+140         if cert.status == CertificateStatus.REVOKED.value:
+141             raise ValidationRuleError(message_key="certificate_already_revoked")
+142         cert.status = CertificateStatus.REVOKED.value
+143         cert.revoked_at = datetime.now(timezone.utc)
+144         self._settings.record_audit_event(
+145             action_type=AuditActionType.CERTIFICATE_REVOKED.value,
+146             target_entity=f"certificate:{cert.common_name}",
+147             actor_user_id=actor_user.id,
+148             details_json={"serial_number": cert.serial_number},
+149         )
+150         self._certs.commit_changes(cert)
+151         return cert
+152 
+153     def rotate_certificate(
+154         self,
+155         cert_id: UUID,
+156         actor_user: User,
+157         validity_days: int = DEFAULT_CERT_VALIDITY_DAYS,
+158     ) -> tuple[ManagedCertificate, ManagedCertificate, str]:
+159         old_cert = self.get_certificate(cert_id)
+160         if old_cert.status != CertificateStatus.REVOKED.value:
+161             old_cert.status = CertificateStatus.REVOKED.value
+162             old_cert.revoked_at = datetime.now(timezone.utc)
+163 
+164         cert_pem, key_pem, serial_hex, fingerprint, not_before, not_after = self._build_x509_pair(
+165             common_name=old_cert.common_name,
+166             validity_days=validity_days,
+167         )
+168         new_cert = ManagedCertificate(
+169             common_name=old_cert.common_name,
+170             cert_type=old_cert.cert_type,
+171             rack_id=old_cert.rack_id,
+172             serial_number=serial_hex,
+173             fingerprint_sha256=fingerprint,
+174             issuer_cn=_ISSUER_CN,
+175             certificate_pem=cert_pem,
+176             not_before=not_before,
+177             not_after=not_after,
+178             status=CertificateStatus.ACTIVE.value,
+179             issued_by_id=actor_user.id,
+180         )
+181         self._certs._session.add(new_cert)
+182         self._certs._session.flush()
+183         self._settings.record_audit_event(
+184             action_type=AuditActionType.CERTIFICATE_ROTATED.value,
+185             target_entity=f"certificate:{new_cert.common_name}",
+186             actor_user_id=actor_user.id,
+187             details_json={
+188                 "old_serial": old_cert.serial_number,
+189                 "new_serial": new_cert.serial_number,
+190             },
+191         )
+192         self._certs.commit_changes(new_cert)
+193         return old_cert, new_cert, key_pem
+
+
+Лістинг Б.4 — Маршрутизатори адміністрування та сертифікатів (app/api/v1/admin.py):
+  1 from datetime import datetime
+  2 from uuid import UUID
+  3 
+  4 from fastapi import APIRouter, Depends, Query, status
+  5 from sqlalchemy.orm import Session
+  6 
+  7 from app.api.deps import get_request_context, require_roles
+  8 from app.api.v1.mappers import to_user_out
+  9 from app.core.i18n import LocalizationService
+ 10 from app.db.session import get_db_session
+ 11 from app.models.certificate import ManagedCertificate
+ 12 from app.models.enums import UserRole
+ 13 from app.models.user import User
+ 14 from app.schemas.admin import (
+ 15     AdminResetPasswordRequest,
+ 16     AdminUserCreateRequest,
+ 17     AdminUserStatusRequest,
+ 18     AuditLogOut,
+ 19     BackupMetadataOut,
+ 20     CertificateIssuedOut,
+ 21     CertificateIssueRequest,
+ 22     CertificateOut,
+ 23     CertificateRotateRequest,
+ 24     RetentionPurgeRequest,
+ 25     RetentionPurgeResponse,
+ 26     SystemExportOut,
+ 27     SystemHealthOverviewOut,
+ 28     SystemImportRequest,
+ 29     SystemImportResponse,
+ 30 )
+ 31 from app.schemas.common import LocalizedMessageOut, RequestContext, build_timestamp_out
+ 32 from app.schemas.user import UserOut
+ 33 from app.services.admin_service import AdminService
+ 34 from app.services.certificate_service import CertificateService
+ 35 
+ 36 admin_router = APIRouter(
+ 37     prefix="/admin",
+ 38     tags=["Адміністрування та сертифікати (Admin)"],
+ 39 )
+ 40 
+ 41 def _to_cert_out(cert: ManagedCertificate, ctx: RequestContext) -> CertificateOut:
+ 42     eff_status, days_remaining = CertificateService.compute_effective_status(cert)
+ 43     return CertificateOut(
+ 44         id=cert.id,
+ 45         common_name=cert.common_name,
+ 46         cert_type=cert.cert_type,
+ 47         rack_id=cert.rack_id,
+ 48         serial_number=cert.serial_number,
+ 49         fingerprint_sha256=cert.fingerprint_sha256,
+ 50         issuer_cn=cert.issuer_cn,
+ 51         certificate_pem=cert.certificate_pem,
+ 52         not_before=build_timestamp_out(cert.not_before, ctx),
+ 53         not_after=build_timestamp_out(cert.not_after, ctx),
+ 54         status=cert.status,
+ 55         effective_status=eff_status,
+ 56         days_remaining=days_remaining,
+ 57         revoked_at=build_timestamp_out(cert.revoked_at, ctx),
+ 58         created_at=build_timestamp_out(cert.created_at, ctx),
+ 59     )
+ 60 
+ 61 @admin_router.post(
+ 62     "/users",
+ 63     response_model=UserOut,
+ 64     status_code=status.HTTP_201_CREATED,
+ 65     summary="Створення облікового запису користувача з призначенням ролі (ADMIN)",
+ 66 )
+ 67 def admin_create_user(
+ 68     payload: AdminUserCreateRequest,
+ 69     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+ 70     ctx: RequestContext = Depends(get_request_context),
+ 71     session: Session = Depends(get_db_session),
+ 72 ) -> UserOut:
+ 73     user = AdminService(session).create_staff_user(
+ 74         email=payload.email,
+ 75         full_name=payload.full_name,
+ 76         password=payload.password,
+ 77         role=payload.role,
+ 78         preferred_locale=payload.preferred_locale,
+ 79         unit_system=payload.unit_system,
+ 80         tz_name=payload.timezone,
+ 81         actor_user=admin_user,
+ 82     )
+ 83     return to_user_out(user, ctx)
+ 84 
+ 85 @admin_router.patch(
+ 86     "/users/{user_id}/status",
+ 87     response_model=UserOut,
+ 88     summary="Блокування або активація користувача (ADMIN)",
+ 89 )
+ 90 def admin_set_user_status(
+ 91     user_id: UUID,
+ 92     payload: AdminUserStatusRequest,
+ 93     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+ 94     ctx: RequestContext = Depends(get_request_context),
+ 95     session: Session = Depends(get_db_session),
+ 96 ) -> UserOut:
+ 97     user = AdminService(session).set_user_active_status(
+ 98         user_id=user_id,
+ 99         is_active=payload.is_active,
+100         actor_user=admin_user,
+101     )
+102     return to_user_out(user, ctx)
+103 
+104 @admin_router.post(
+105     "/users/{user_id}/reset-password",
+106     response_model=LocalizedMessageOut,
+107     summary="Адміністративне скидання пароля користувача (ADMIN)",
+108 )
+109 def admin_reset_password(
+110     user_id: UUID,
+111     payload: AdminResetPasswordRequest,
+112     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+113     ctx: RequestContext = Depends(get_request_context),
+114     session: Session = Depends(get_db_session),
+115 ) -> LocalizedMessageOut:
+116     AdminService(session).reset_user_password(
+117         user_id=user_id,
+118         new_password=payload.new_password,
+119         actor_user=admin_user,
+120     )
+121     return LocalizedMessageOut(
+122         message=LocalizationService.translate("user_password_reset", ctx.locale),
+123         locale=ctx.locale,
+124     )
+125 
+126 @admin_router.get(
+127     "/audit-logs",
+128     response_model=list[AuditLogOut],
+129     summary="Фільтрований журнал аудиту операцій безпеки (ADMIN)",
+130 )
+131 def list_audit_logs(
+132     action_type: str | None = Query(default=None),
+133     actor_user_id: UUID | None = Query(default=None),
+134     since: datetime | None = Query(default=None),
+135     until: datetime | None = Query(default=None),
+136     limit: int = Query(default=100, ge=1, le=500),
+137     _admin: User = Depends(require_roles(UserRole.ADMIN.value)),
+138     ctx: RequestContext = Depends(get_request_context),
+139     session: Session = Depends(get_db_session),
+140 ) -> list[AuditLogOut]:
+141     rows = AdminService(session).list_audit_logs(
+142         action_type=action_type,
+143         actor_user_id=actor_user_id,
+144         since=since,
+145         until=until,
+146         limit=limit,
+147     )
+148     return [
+149         AuditLogOut(
+150             id=row.id,
+151             actor_user_id=row.actor_user_id,
+152             action_type=row.action_type,
+153             target_entity=row.target_entity,
+154             details_json=row.details_json,
+155             created_at=build_timestamp_out(row.created_at, ctx),
+156         )
+157         for row in rows
+158     ]
+159 
+160 @admin_router.get(
+161     "/system/health",
+162     response_model=SystemHealthOverviewOut,
+163     summary="Розширена діагностика стану БД, стелажів, WebSocket та сертифікатів (ADMIN)",
+164 )
+165 def admin_system_health(
+166     _admin: User = Depends(require_roles(UserRole.ADMIN.value)),
+167     ctx: RequestContext = Depends(get_request_context),
+168     session: Session = Depends(get_db_session),
+169 ) -> SystemHealthOverviewOut:
+170     info = AdminService(session).get_system_health()
+171     return SystemHealthOverviewOut(
+172         status=info["status"],
+173         checked_at=build_timestamp_out(info["checked_at_utc"], ctx),
+174         table_row_counts=info["table_row_counts"],
+175         racks_total=info["racks_total"],
+176         racks_online=info["racks_online"],
+177         open_discrepancies=info["open_discrepancies"],
+178         active_ws_connections=info["active_ws_connections"],
+179         active_certificates=info["active_certificates"],
+180         expiring_soon_certificates=info["expiring_soon_certificates"],
+181     )
+182 
+183 @admin_router.post(
+184     "/maintenance/purge-expired",
+185     response_model=RetentionPurgeResponse,
+186     summary="Застосування політики утримання даних (dry-run або очищення, ADMIN)",
+187 )
+188 def admin_purge_expired(
+189     payload: RetentionPurgeRequest,
+190     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+191     ctx: RequestContext = Depends(get_request_context),
+192     session: Session = Depends(get_db_session),
+193 ) -> RetentionPurgeResponse:
+194     res = AdminService(session).purge_expired_data(
+195         actor_user=admin_user,
+196         dry_run=payload.dry_run,
+197         telemetry_retention_days=payload.telemetry_retention_days,
+198         archive_retention_days=payload.archive_retention_days,
+199         include_archives=payload.include_archives,
+200     )
+201     return RetentionPurgeResponse(
+202         dry_run=res["dry_run"],
+203         telemetry_retention_days=res["telemetry_retention_days"],
+204         archive_retention_days=res["archive_retention_days"],
+205         telemetry_readings_affected=res["telemetry_readings_affected"],
+206         state_transitions_affected=res["state_transitions_affected"],
+207         placement_events_affected=res["placement_events_affected"],
+208         executed_at=build_timestamp_out(res["executed_at_utc"], ctx),
+209         message=LocalizationService.translate("retention_purged", ctx.locale),
+210     )
+211 
+212 @admin_router.post(
+213     "/backups",
+214     response_model=BackupMetadataOut,
+215     status_code=status.HTTP_201_CREATED,
+216     summary="Створення резервної копії конфігурації та каталогів із SHA-256 (ADMIN)",
+217 )
+218 def admin_create_backup(
+219     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+220     ctx: RequestContext = Depends(get_request_context),
+221     session: Session = Depends(get_db_session),
+222 ) -> BackupMetadataOut:
+223     meta = AdminService(session).create_backup(actor_user=admin_user)
+224     return BackupMetadataOut(
+225         backup_id=meta["backup_id"],
+226         filename=meta["filename"],
+227         size_bytes=meta["size_bytes"],
+228         sha256_checksum=meta["sha256_checksum"],
+229         created_at=build_timestamp_out(meta["created_at_utc"], ctx),
+230         settings_count=meta["settings_count"],
+231         items_count=meta["items_count"],
+232         racks_count=meta["racks_count"],
+233     )
+234 
+235 @admin_router.get(
+236     "/backups",
+237     response_model=list[BackupMetadataOut],
+238     summary="Перелік доступних резервних копій (ADMIN)",
+239 )
+240 def admin_list_backups(
+241     _admin: User = Depends(require_roles(UserRole.ADMIN.value)),
+242     ctx: RequestContext = Depends(get_request_context),
+243     session: Session = Depends(get_db_session),
+244 ) -> list[BackupMetadataOut]:
+245     rows = AdminService(session).list_backups()
+246     return [
+247         BackupMetadataOut(
+248             backup_id=meta["backup_id"],
+249             filename=meta["filename"],
+250             size_bytes=meta["size_bytes"],
+251             sha256_checksum=meta["sha256_checksum"],
+252             created_at=build_timestamp_out(meta["created_at_utc"], ctx),
+253             settings_count=meta["settings_count"],
+254             items_count=meta["items_count"],
+255             racks_count=meta["racks_count"],
+256         )
+257         for meta in rows
+258     ]
+259 
+260 @admin_router.get(
+261     "/backups/{backup_id}",
+262     response_model=SystemExportOut,
+263     summary="Завантаження резервної копії за ідентифікатором (ADMIN)",
+264 )
+265 def admin_download_backup(
+266     backup_id: str,
+267     _admin: User = Depends(require_roles(UserRole.ADMIN.value)),
+268     session: Session = Depends(get_db_session),
+269 ) -> SystemExportOut:
+270     bundle = AdminService(session).load_backup_bundle(backup_id)
+271     return SystemExportOut(**bundle)
+272 
+273 @admin_router.get(
+274     "/export",
+275     response_model=SystemExportOut,
+276     summary="Експорт налаштувань та каталогів системи у JSON із контрольною сумою SHA-256 (ADMIN)",
+277 )
+278 def admin_export_data(
+279     include_settings: bool = Query(default=True),
+280     include_items: bool = Query(default=True),
+281     include_racks: bool = Query(default=True),
+282     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+283     session: Session = Depends(get_db_session),
+284 ) -> SystemExportOut:
+285     bundle = AdminService(session).export_bundle(
+286         actor_user=admin_user,
+287         include_settings=include_settings,
+288         include_items=include_items,
+289         include_racks=include_racks,
+290     )
+291     return SystemExportOut(**bundle)
+292 
+293 @admin_router.post(
+294     "/import",
+295     response_model=SystemImportResponse,
+296     summary="Атомарний транзакційний імпорт налаштувань і каталогів (ADMIN)",
+297 )
+298 def admin_import_data(
+299     payload: SystemImportRequest,
+300     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+301     ctx: RequestContext = Depends(get_request_context),
+302     session: Session = Depends(get_db_session),
+303 ) -> SystemImportResponse:
+304     res = AdminService(session).import_bundle(
+305         data=payload.data,
+306         actor_user=admin_user,
+307         expected_checksum=payload.sha256_checksum,
+308         dry_run=payload.dry_run,
+309     )
+310     return SystemImportResponse(
+311         dry_run=res["dry_run"],
+312         sha256_checksum=res["sha256_checksum"],
+313         settings_upserted=res["settings_upserted"],
+314         items_created=res["items_created"],
+315         items_updated=res["items_updated"],
+316         racks_updated=res["racks_updated"],
+317         message=LocalizationService.translate("import_completed", ctx.locale),
+318     )
+319 
+320 @admin_router.get(
+321     "/certificates",
+322     response_model=list[CertificateOut],
+323     summary="Реєстр TLS та IoT X.509-сертифікатів із контролем терміну дії (ADMIN)",
+324 )
+325 def admin_list_certificates(
+326     _admin: User = Depends(require_roles(UserRole.ADMIN.value)),
+327     ctx: RequestContext = Depends(get_request_context),
+328     session: Session = Depends(get_db_session),
+329 ) -> list[CertificateOut]:
+330     certs = CertificateService(session).list_certificates()
+331     return [_to_cert_out(c, ctx) for c in certs]
+332 
+333 @admin_router.post(
+334     "/certificates/issue",
+335     response_model=CertificateIssuedOut,
+336     status_code=status.HTTP_201_CREATED,
+337     summary="Випуск нового X.509-сертифіката для сервера або стелажа ESP32 (ADMIN)",
+338 )
+339 def admin_issue_certificate(
+340     payload: CertificateIssueRequest,
+341     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+342     ctx: RequestContext = Depends(get_request_context),
+343     session: Session = Depends(get_db_session),
+344 ) -> CertificateIssuedOut:
+345     cert, key_pem = CertificateService(session).issue_certificate(
+346         common_name=payload.common_name,
+347         cert_type=payload.cert_type,
+348         actor_user=admin_user,
+349         validity_days=payload.validity_days,
+350         rack_id=payload.rack_id,
+351     )
+352     base = _to_cert_out(cert, ctx)
+353     return CertificateIssuedOut(**base.model_dump(), private_key_pem=key_pem)
+354 
+355 @admin_router.post(
+356     "/certificates/{cert_id}/revoke",
+357     response_model=CertificateOut,
+358     summary="Відкликання X.509-сертифіката (ADMIN)",
+359 )
+360 def admin_revoke_certificate(
+361     cert_id: UUID,
+362     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+363     ctx: RequestContext = Depends(get_request_context),
+364     session: Session = Depends(get_db_session),
+365 ) -> CertificateOut:
+366     cert = CertificateService(session).revoke_certificate(cert_id=cert_id, actor_user=admin_user)
+367     return _to_cert_out(cert, ctx)
+368 
+369 @admin_router.post(
+370     "/certificates/{cert_id}/rotate",
+371     response_model=CertificateIssuedOut,
+372     summary="Ротація X.509-сертифіката з атомарним відкликанням попереднього (ADMIN)",
+373 )
+374 def admin_rotate_certificate(
+375     cert_id: UUID,
+376     payload: CertificateRotateRequest,
+377     admin_user: User = Depends(require_roles(UserRole.ADMIN.value)),
+378     ctx: RequestContext = Depends(get_request_context),
+379     session: Session = Depends(get_db_session),
+380 ) -> CertificateIssuedOut:
+381     _old, new_cert, key_pem = CertificateService(session).rotate_certificate(
+382         cert_id=cert_id,
+383         actor_user=admin_user,
+384         validity_days=payload.validity_days,
+385     )
+386     base = _to_cert_out(new_cert, ctx)
+387     return CertificateIssuedOut(**base.model_dump(), private_key_pem=key_pem)

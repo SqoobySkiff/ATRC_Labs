@@ -1,0 +1,86 @@
+@startuml
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 11
+skinparam shadowing false
+skinparam maxMessageSize 165
+skinparam participantPadding 8
+skinparam sequence {
+  ArrowColor #334155
+  LifeLineBorderColor #64748B
+  ParticipantBackgroundColor #F8FAFC
+  ParticipantBorderColor #3B6EA5
+  ActorBorderColor #2D7D46
+  ActorBackgroundColor #ECFDF5
+  GroupBorderColor #7B4FA8
+  GroupBackgroundColor #F5F3FF
+}
+
+title UML-діаграма взаємодії серверної частини SmartRack (ЛР3)
+
+actor "ESP32 /\nАдмін" as CLI
+participant "FastAPI\nAPI" as API
+participant "Telemetry\nService" as TEL
+participant "Discrepancy\nService" as DISC
+participant "Diagnostic\nService" as DIAG
+participant "Analytics /\nAdmin" as CORE
+database "PostgreSQL" as DB
+participant "WS\nManager" as WS
+
+== 1. Потокова телеметрія та реальне виявлення розбіжностей ==
+CLI -> API : POST /api/v1/telemetry/stream (X-Device-Token)
+activate API
+API -> TEL : ingest_stream(rack, payload)
+activate TEL
+TEL -> DB : INSERT reading + transition; UPDATE cell
+TEL -> WS : broadcast(CELL_DISTANCE_UPDATED)
+TEL -> DISC : evaluate_cell_realtime(rack, cell, t)
+activate DISC
+DISC -> DB : SELECT active bookings & neighbors (|Δr|+|Δc|=1)
+alt Виявлено порушення (DISC_03 / DISC_06)
+  DISC -> DIAG : diagnose(rule_code, sanitized_ctx)
+  activate DIAG
+  DIAG --> DISC : DiagnosticResult (Gemini / Fallback)
+  deactivate DIAG
+  DISC -> DB : INSERT discrepancies; COMMIT
+  DISC -> WS : broadcast(DISCREPANCY_DETECTED)
+end
+DISC --> TEL : created_discrepancies
+deactivate DISC
+TEL --> API : TelemetryStreamResponse
+deactivate TEL
+API --> CLI : 201 Created
+deactivate API
+
+== 2. Розв'язання інциденту з дією в один клік ==
+CLI -> API : POST /discrepancies/{id}/resolve (apply_suggested_fix=true)
+activate API
+API -> DISC : resolve_discrepancy(id, actor, apply_fix=true)
+activate DISC
+DISC -> DB : UPDATE booking.cell_id=Y; UPDATE cells X,Y; INSERT audit_logs
+DISC --> API : (discrepancy, REASSIGN_BOOKING:A2->A3)
+deactivate DISC
+API --> CLI : 200 OK
+deactivate API
+
+== 3. Математична аналітика, резервне копіювання та X.509 ==
+CLI -> API : POST /analytics/aggregates/recompute
+activate API
+API -> CORE : recompute_aggregates(date, rack_id)
+activate CORE
+CORE -> DB : SELECT transitions/readings; UPSERT usage_aggregates (OR, IBR, SVU)
+CORE --> API : list[UsageAggregate]
+deactivate CORE
+API --> CLI : 200 OK
+deactivate API
+
+CLI -> API : POST /admin/backups або /admin/certificates/issue
+activate API
+API -> CORE : create_backup() / issue_certificate()
+activate CORE
+CORE -> DB : Snapshot SHA-256 / X.509 PEM + INSERT audit_logs
+CORE --> API : BackupMetadataOut / CertificateIssuedOut
+deactivate CORE
+API --> CLI : 201 Created
+deactivate API
+@enduml

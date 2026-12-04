@@ -13,6 +13,7 @@ from app.schemas.telemetry import (
     TelemetryBatchResponse,
     TelemetryStreamRequest,
 )
+from app.services.discrepancy_service import DiscrepancyService
 from app.services.rack_service import resolve_fsm_and_color
 from app.services.ws_manager import ws_manager
 
@@ -113,6 +114,11 @@ class TelemetryService:
                     "occurred_at": recorded_at.isoformat(),
                 },
             )
+        await DiscrepancyService(self._session).evaluate_cell_realtime(
+            rack=authenticated_rack,
+            cell=cell,
+            recorded_at=recorded_at,
+        )
         return reading, cell.cell_code, transition_recorded
 
     async def ingest_batch(

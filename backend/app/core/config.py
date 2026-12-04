@@ -3,7 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
 
     app_name: str = "SmartRack API"
-    app_version: str = "1.0.0"
+    app_version: str = "2.0.0"
     database_url: str = (
         "postgresql+psycopg://smartrack:smartrack_dev_pass@localhost:5433/smartrack"
     )
@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     default_locale: str = "uk"
     default_timezone: str = "Europe/Kyiv"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_timeout_sec: float = 5.0
+    backups_dir: str = "backups"
 
     model_config = SettingsConfigDict(
         env_file=".env",
