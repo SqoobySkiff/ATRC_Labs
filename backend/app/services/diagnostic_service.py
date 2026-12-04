@@ -2,7 +2,7 @@ from dataclasses import dataclass
 import json
 import logging
 import math
-from typing import Any
+from typing import Any, Literal
 
 from google import genai
 from pydantic import BaseModel, Field
@@ -18,7 +18,15 @@ _FORBIDDEN_PII_KEYS: frozenset[str] = frozenset(
 
 class _SuggestedFixSchema(BaseModel):
 
-    action: str = Field(description="Machine-actionable resolution code in UPPER_SNAKE_CASE.")
+    action: Literal[
+        "REASSIGN_BOOKING",
+        "VERIFY_OR_CANCEL_BOOKING",
+        "INSPECT_CELL",
+        "FORCE_CHECKOUT",
+        "MARK_NO_SHOW_EXPIRED",
+        "VERIFY_ITEM_IDENTITY",
+        "EXTEND_BOOKING",
+    ] = Field(description="Exact machine-actionable resolution code.")
     booking_id: str | None = None
     from_cell_id: str | None = None
     from_cell_code: str | None = None
@@ -46,9 +54,16 @@ class DiagnosticResult:
 
 class GeminiDiagnosticClient:
 
-    def __init__(self, api_key: str, model: str, timeout_sec: float) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        timeout_sec: float,
+        fallback_model: str = "",
+    ) -> None:
         self._api_key = api_key
         self._model = model
+        self._fallback_model = fallback_model
         self._timeout_sec = timeout_sec
 
     def analyze(self, rule_code: str, anonymized_context: dict[str, Any]) -> DiagnosticResult | None:
@@ -61,39 +76,49 @@ class GeminiDiagnosticClient:
             "provide a concise Ukrainian technical explanation and actionable recommendation, and output a structured fix. "
             f"Rule: {rule_code}. Snapshot: {json.dumps(anonymized_context, ensure_ascii=False)}"
         )
-        try:
-            client = genai.Client(api_key=self._api_key)
-            interaction = client.interactions.create(
-                model=self._model,
-                input=prompt_text,
-                store=False,
-                timeout=self._timeout_sec,
-                generation_config={
-                    "thinking_level": "low",
-                    "max_output_tokens": 32768,
-                },
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": _GeminiDiagnosisSchema.model_json_schema(),
-                },
-            )
-            raw_text = interaction.output_text
-            if not raw_text:
-                return None
-            parsed = _GeminiDiagnosisSchema.model_validate_json(raw_text)
-            fix_dict = {k: v for k, v in parsed.suggested_fix.model_dump().items() if v is not None}
-            return DiagnosticResult(
-                root_cause=parsed.root_cause[:64],
-                confidence=round(parsed.confidence, 3),
-                explanation_uk=parsed.explanation_uk,
-                recommendation_uk=parsed.recommendation_uk,
-                suggested_fix=fix_dict,
-                provider=f"gemini:{self._model}",
-            )
-        except Exception as exc:
-            logger.warning("Fallback на детермінований аналізатор після помилки Gemini: %s", exc)
-            return None
+        candidate_models = [self._model]
+        if self._fallback_model and self._fallback_model != self._model:
+            candidate_models.append(self._fallback_model)
+
+        client = genai.Client(
+            api_key=self._api_key,
+            http_options={"retry_options": {"attempts": 1}},
+        )
+        schema = _GeminiDiagnosisSchema.model_json_schema()
+
+        for candidate in candidate_models:
+            try:
+                interaction = client.interactions.create(
+                    model=candidate,
+                    input=prompt_text,
+                    store=False,
+                    timeout=self._timeout_sec,
+                    generation_config={
+                        "thinking_level": "low",
+                        "max_output_tokens": 32768,
+                    },
+                    response_format={
+                        "type": "text",
+                        "mime_type": "application/json",
+                        "schema": schema,
+                    },
+                )
+                raw_text = interaction.output_text
+                if not raw_text:
+                    continue
+                parsed = _GeminiDiagnosisSchema.model_validate_json(raw_text)
+                fix_dict = {k: v for k, v in parsed.suggested_fix.model_dump().items() if v is not None}
+                return DiagnosticResult(
+                    root_cause=parsed.root_cause[:64],
+                    confidence=round(parsed.confidence, 3),
+                    explanation_uk=parsed.explanation_uk,
+                    recommendation_uk=parsed.recommendation_uk,
+                    suggested_fix=fix_dict,
+                    provider=f"gemini:{candidate}",
+                )
+            except Exception as exc:
+                logger.warning("Помилка моделі %s (%s), перехід до резервного рівня.", candidate, exc)
+        return None
 
 class DiagnosticService:
 
@@ -102,6 +127,7 @@ class DiagnosticService:
             api_key=settings.gemini_api_key,
             model=settings.gemini_model,
             timeout_sec=settings.gemini_timeout_sec,
+            fallback_model=settings.gemini_fallback_model,
         )
 
     @classmethod
@@ -118,10 +144,17 @@ class DiagnosticService:
 
     def diagnose(self, rule_code: str, raw_context: dict[str, Any]) -> DiagnosticResult:
         safe_context = self.sanitize_context(raw_context)
+        fallback = self._deterministic_fallback(rule_code, safe_context)
         llm_result = self._gemini.analyze(rule_code, safe_context)
         if llm_result is not None and llm_result.explanation_uk:
+            grounded_fix = dict(fallback.suggested_fix)
+            if llm_result.suggested_fix.get("action") == grounded_fix.get("action"):
+                for k, v in llm_result.suggested_fix.items():
+                    if k not in grounded_fix and v is not None:
+                        grounded_fix[k] = v
+            llm_result.suggested_fix = grounded_fix
             return llm_result
-        return self._deterministic_fallback(rule_code, safe_context)
+        return fallback
 
     def _deterministic_fallback(self, rule_code: str, ctx: dict[str, Any]) -> DiagnosticResult:
         cell_code = str(ctx.get("cell_code", "?"))
@@ -149,7 +182,12 @@ class DiagnosticService:
             )
 
         if rule_code == DiscrepancyRuleCode.DISC_02_UNBOOKED_OCCUPANCY.value:
-            height_mm = int(ctx.get("estimated_height_mm", 0))
+            height_mm = int(
+                ctx.get(
+                    "estimated_height_mm",
+                    max(0, int(ctx.get("baseline_mm", 0)) - int(ctx.get("distance_mm", 0))),
+                )
+            )
             elapsed = int(ctx.get("elapsed_sec", 0))
             return DiagnosticResult(
                 root_cause="UNREGISTERED_ITEM",

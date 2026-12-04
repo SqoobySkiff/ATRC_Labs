@@ -134,6 +134,7 @@ def test_discrepancy_rules_evaluate_and_one_click_neighbor_swap(
     assert rediag_resp.json()["provider"] in (
         "deterministic_fallback",
         f"gemini:{settings.gemini_model}",
+        f"gemini:{settings.gemini_fallback_model}",
     )
 
     resolve_resp = client.post(
@@ -315,26 +316,33 @@ def test_gemini_diagnostic_client_interactions_api() -> None:
         ensure_ascii=False,
     )
     fake_client = MagicMock()
-    fake_client.interactions.create.return_value = SimpleNamespace(output_text=payload_json)
+    fake_client.interactions.create.side_effect = [
+        RuntimeError("503 high demand"),
+        SimpleNamespace(output_text=payload_json),
+    ]
 
     with patch("app.services.diagnostic_service.genai.Client", return_value=fake_client):
         client = GeminiDiagnosticClient(
             api_key="test-key",
             model="gemini-4-hydrogen",
+            fallback_model="gemini-3.5-flash-lite",
             timeout_sec=15.0,
         )
         result = client.analyze("DISC_03_NEIGHBOR_SWAP", {"cell_code": "A2", "neighbor_cell_code": "A3"})
 
     assert result is not None
-    assert result.provider == "gemini:gemini-4-hydrogen"
+    assert result.provider == "gemini:gemini-3.5-flash-lite"
     assert result.root_cause == "ADJACENT_CELL_MISPLACEMENT"
     assert result.confidence == 0.95
     assert result.suggested_fix["action"] == "REASSIGN_BOOKING"
-    call_kwargs = fake_client.interactions.create.call_args.kwargs
-    assert call_kwargs["model"] == "gemini-4-hydrogen"
-    assert call_kwargs["store"] is False
-    assert call_kwargs["generation_config"]["thinking_level"] == "low"
-    assert call_kwargs["response_format"]["mime_type"] == "application/json"
+    assert fake_client.interactions.create.call_count == 2
+    first_kwargs = fake_client.interactions.create.call_args_list[0].kwargs
+    second_kwargs = fake_client.interactions.create.call_args_list[1].kwargs
+    assert first_kwargs["model"] == "gemini-4-hydrogen"
+    assert second_kwargs["model"] == "gemini-3.5-flash-lite"
+    assert first_kwargs["store"] is False
+    assert first_kwargs["generation_config"]["thinking_level"] == "low"
+    assert first_kwargs["response_format"]["mime_type"] == "application/json"
 
 def test_mathematical_analytics_recompute_summary_and_csv_export(
     client: TestClient,
