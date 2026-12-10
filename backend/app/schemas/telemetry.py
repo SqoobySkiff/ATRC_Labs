@@ -2,6 +2,14 @@ from datetime import date, datetime
 from uuid import UUID
 from pydantic import BaseModel, Field
 
+from app.core.constants import (
+    DEFAULT_DEBOUNCE_MS,
+    DEFAULT_HYSTERESIS_MM,
+    DEFAULT_THRESHOLD_DELTA_MM,
+    MAX_CELL_BASELINE_MM,
+    MAX_DEBOUNCE_MS,
+    MIN_CELL_BASELINE_MM,
+)
 from app.schemas.common import LengthMeasurementOut, TimestampOut
 
 class TelemetryStreamRequest(BaseModel):
@@ -10,6 +18,7 @@ class TelemetryStreamRequest(BaseModel):
     cell_code: str = Field(min_length=1, max_length=16)
     distance_mm: int = Field(ge=0, le=4000)
     is_present: bool
+    sensor_error: bool = False
     sigma_mm: float | None = Field(default=None, ge=0.0, le=500.0)
     signal_quality: float | None = Field(default=None, ge=0.0, le=1.0)
     recorded_at: datetime | None = None
@@ -114,3 +123,51 @@ class SystemSettingOut(BaseModel):
     category: str
     description_uk: str
     updated_at: TimestampOut
+
+class DeviceCellConfigOut(BaseModel):
+
+    cell_code: str
+    row_index: int
+    col_index: int
+    baseline_mm: int
+    threshold_delta_mm: int
+    hysteresis_mm: int
+    debounce_ms: int
+    physical_state: str
+    logical_status: str
+
+class DeviceConfigResponse(BaseModel):
+
+    rack_code: str
+    rack_name: str
+    rows_count: int
+    cols_count: int
+    firmware_version: str
+    server_time_utc: str
+    cells: list[DeviceCellConfigOut]
+
+class DeviceCalibrationRequest(BaseModel):
+
+    rack_id: str = Field(min_length=2, max_length=64)
+    cell_code: str = Field(min_length=1, max_length=16)
+    baseline_mm: int = Field(ge=MIN_CELL_BASELINE_MM, le=MAX_CELL_BASELINE_MM)
+    threshold_delta_mm: int = Field(default=DEFAULT_THRESHOLD_DELTA_MM, ge=10, le=200)
+    hysteresis_mm: int = Field(default=DEFAULT_HYSTERESIS_MM, ge=2, le=50)
+    debounce_ms: int = Field(default=DEFAULT_DEBOUNCE_MS, ge=500, le=MAX_DEBOUNCE_MS)
+    sample_sigma_mm: float | None = Field(default=None, ge=0.0, le=50.0)
+    source: str = Field(default="DEVICE_CLI", pattern="^(DEVICE_BLE|DEVICE_CLI|ANDROID_BLE)$")
+    firmware_version: str | None = Field(default=None, min_length=1, max_length=32)
+    ble_mac_address: str | None = Field(default=None, min_length=11, max_length=32)
+
+class DeviceCalibrationResponse(BaseModel):
+
+    rack_code: str
+    cell_code: str
+    prev_baseline_mm: int
+    new_baseline_mm: int
+    threshold_delta_mm: int
+    hysteresis_mm: int
+    debounce_ms: int
+    sample_sigma_mm: float | None
+    source: str
+    calibrated_at: str

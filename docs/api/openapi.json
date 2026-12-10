@@ -2633,6 +2633,160 @@
         }
       }
     },
+    "/api/v1/telemetry/config": {
+      "get": {
+        "tags": [
+          "Телеметрія ESP32 (Telemetry)"
+        ],
+        "summary": "Отримання конфігурації комірок та UTC часу для ESP32",
+        "operationId": "get_device_config_api_v1_telemetry_config_get",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "firmware_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Firmware Version"
+            }
+          },
+          {
+            "name": "ble_mac_address",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 11,
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ble Mac Address"
+            }
+          },
+          {
+            "name": "X-Rack-Code",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rack-Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceConfigResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/telemetry/calibration": {
+      "post": {
+        "tags": [
+          "Телеметрія ESP32 (Telemetry)"
+        ],
+        "summary": "Синхронізація локального калібрування комірки з ESP32",
+        "operationId": "sync_device_calibration_api_v1_telemetry_calibration_post",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Rack-Code",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Rack-Code"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceCalibrationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceCalibrationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/telemetry/stream": {
       "post": {
         "tags": [
@@ -6595,6 +6749,265 @@
         "type": "object",
         "title": "CertificateRotateRequest"
       },
+      "DeviceCalibrationRequest": {
+        "properties": {
+          "rack_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Rack Id"
+          },
+          "cell_code": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Cell Code"
+          },
+          "baseline_mm": {
+            "type": "integer",
+            "maximum": 2000.0,
+            "minimum": 50.0,
+            "title": "Baseline Mm"
+          },
+          "threshold_delta_mm": {
+            "type": "integer",
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "Threshold Delta Mm",
+            "default": 25
+          },
+          "hysteresis_mm": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 2.0,
+            "title": "Hysteresis Mm",
+            "default": 10
+          },
+          "debounce_ms": {
+            "type": "integer",
+            "maximum": 60000.0,
+            "minimum": 500.0,
+            "title": "Debounce Ms",
+            "default": 3000
+          },
+          "sample_sigma_mm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 50.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Sigma Mm"
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^(DEVICE_BLE|DEVICE_CLI|ANDROID_BLE)$",
+            "title": "Source",
+            "default": "DEVICE_CLI"
+          },
+          "firmware_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firmware Version"
+          },
+          "ble_mac_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 11
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ble Mac Address"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rack_id",
+          "cell_code",
+          "baseline_mm"
+        ],
+        "title": "DeviceCalibrationRequest"
+      },
+      "DeviceCalibrationResponse": {
+        "properties": {
+          "rack_code": {
+            "type": "string",
+            "title": "Rack Code"
+          },
+          "cell_code": {
+            "type": "string",
+            "title": "Cell Code"
+          },
+          "prev_baseline_mm": {
+            "type": "integer",
+            "title": "Prev Baseline Mm"
+          },
+          "new_baseline_mm": {
+            "type": "integer",
+            "title": "New Baseline Mm"
+          },
+          "threshold_delta_mm": {
+            "type": "integer",
+            "title": "Threshold Delta Mm"
+          },
+          "hysteresis_mm": {
+            "type": "integer",
+            "title": "Hysteresis Mm"
+          },
+          "debounce_ms": {
+            "type": "integer",
+            "title": "Debounce Ms"
+          },
+          "sample_sigma_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Sigma Mm"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "calibrated_at": {
+            "type": "string",
+            "title": "Calibrated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rack_code",
+          "cell_code",
+          "prev_baseline_mm",
+          "new_baseline_mm",
+          "threshold_delta_mm",
+          "hysteresis_mm",
+          "debounce_ms",
+          "sample_sigma_mm",
+          "source",
+          "calibrated_at"
+        ],
+        "title": "DeviceCalibrationResponse"
+      },
+      "DeviceCellConfigOut": {
+        "properties": {
+          "cell_code": {
+            "type": "string",
+            "title": "Cell Code"
+          },
+          "row_index": {
+            "type": "integer",
+            "title": "Row Index"
+          },
+          "col_index": {
+            "type": "integer",
+            "title": "Col Index"
+          },
+          "baseline_mm": {
+            "type": "integer",
+            "title": "Baseline Mm"
+          },
+          "threshold_delta_mm": {
+            "type": "integer",
+            "title": "Threshold Delta Mm"
+          },
+          "hysteresis_mm": {
+            "type": "integer",
+            "title": "Hysteresis Mm"
+          },
+          "debounce_ms": {
+            "type": "integer",
+            "title": "Debounce Ms"
+          },
+          "physical_state": {
+            "type": "string",
+            "title": "Physical State"
+          },
+          "logical_status": {
+            "type": "string",
+            "title": "Logical Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cell_code",
+          "row_index",
+          "col_index",
+          "baseline_mm",
+          "threshold_delta_mm",
+          "hysteresis_mm",
+          "debounce_ms",
+          "physical_state",
+          "logical_status"
+        ],
+        "title": "DeviceCellConfigOut"
+      },
+      "DeviceConfigResponse": {
+        "properties": {
+          "rack_code": {
+            "type": "string",
+            "title": "Rack Code"
+          },
+          "rack_name": {
+            "type": "string",
+            "title": "Rack Name"
+          },
+          "rows_count": {
+            "type": "integer",
+            "title": "Rows Count"
+          },
+          "cols_count": {
+            "type": "integer",
+            "title": "Cols Count"
+          },
+          "firmware_version": {
+            "type": "string",
+            "title": "Firmware Version"
+          },
+          "server_time_utc": {
+            "type": "string",
+            "title": "Server Time Utc"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceCellConfigOut"
+            },
+            "type": "array",
+            "title": "Cells"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rack_code",
+          "rack_name",
+          "rows_count",
+          "cols_count",
+          "firmware_version",
+          "server_time_utc",
+          "cells"
+        ],
+        "title": "DeviceConfigResponse"
+      },
       "DiscrepancyDiagnoseResponse": {
         "properties": {
           "discrepancy": {
@@ -8139,6 +8552,11 @@
           "is_present": {
             "type": "boolean",
             "title": "Is Present"
+          },
+          "sensor_error": {
+            "type": "boolean",
+            "title": "Sensor Error",
+            "default": false
           },
           "sigma_mm": {
             "anyOf": [

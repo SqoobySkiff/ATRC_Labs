@@ -1,0 +1,57 @@
+@startuml uml_use_case_iot_lab4
+!pragma layout smetana
+top to bottom direction
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 12
+skinparam shadowing false
+
+title UML-діаграма прецедентів IoT-клієнта SmartRack (ESP32, 1x4)
+
+actor "Технік /\nІнженер" as Tech
+actor "Масив датчиків\n4x VL53L0X\n(PCA9548A)" as Sensors
+
+rectangle "Програмне забезпечення IoT-клієнта (ESP32-WROOM-32)" {
+    package "Бізнес-логіка та телеметрія" {
+        usecase "UC-IoT-1. Багатоканальне\nToF-зчитування (I2C)" as UC1
+        usecase "UC-IoT-2. 4-етапний DSP\n(Median-5, EMA, Schmitt,\nDebounce)" as UC2
+        usecase "UC-IoT-3. Потокова передача\nPOST /telemetry/stream" as UC3
+        usecase "UC-IoT-4. Офлайн-буфер\nLittleFS CRC32 (1000 зап.)" as UC4
+        usecase "UC-IoT-5. Пакетний злив\nPOST /telemetry/batch" as UC5
+        usecase "UC-IoT-6. Монотонний UTC-час\n(NTP / HTTP fallback)" as UC6
+    }
+
+    package "Налаштування та калібрування" {
+        usecase "UC-IoT-7. BLE GATT сервіс\nз 6-значним PIN (0xA000)" as UC7
+        usecase "UC-IoT-8. Інтерактивна консоль\nSerial CLI (115200 baud)" as UC8
+        usecase "UC-IoT-9. 25-точкове\nsigma-калібрування нуля" as UC9
+        usecase "UC-IoT-10. Енергонезалежне\nзбереження у NVS" as UC10
+        usecase "UC-IoT-11. Синхронізація\nпорогів із сервером" as UC11
+    }
+}
+
+actor "Сервер SmartRack\n(FastAPI)" as Server
+actor "NTP-сервер\nчасу" as NTP
+
+Sensors --> UC1
+UC1 ..> UC2 : "<<include>>"
+UC2 ..> UC3 : "<<include>>"
+UC3 ..> UC6 : "<<include>>"
+UC4 ..> UC3 : "<<extend>>\n(офлайн)"
+UC5 ..> UC4 : "<<include>>\n(реконект)"
+
+Tech --> UC7
+Tech --> UC8
+Tech --> UC9
+
+UC9 ..> UC1 : "<<include>>"
+UC9 ..> UC10 : "<<include>>"
+UC9 ..> UC11 : "<<extend>>"
+UC7 ..> UC10 : "<<include>>"
+UC8 ..> UC10 : "<<include>>"
+
+UC3 --> Server
+UC5 --> Server
+UC11 --> Server
+UC6 --> NTP
+@enduml

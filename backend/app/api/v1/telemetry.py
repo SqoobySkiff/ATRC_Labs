@@ -15,6 +15,9 @@ from app.models.user import User
 from app.repositories.journal_repository import JournalRepository, SettingsRepository
 from app.schemas.common import RequestContext, build_length_out
 from app.schemas.telemetry import (
+    DeviceCalibrationRequest,
+    DeviceCalibrationResponse,
+    DeviceConfigResponse,
     StateTransitionOut,
     SystemSettingOut,
     SystemSettingUpdateRequest,
@@ -32,6 +35,40 @@ settings_router = APIRouter(prefix="/settings", tags=["Системні нала
 health_router = APIRouter(tags=["Стан системи (Health)"])
 ws_router = APIRouter(tags=["WebSocket трансляція (Live)"])
 
+@telemetry_router.get(
+    "/config",
+    response_model=DeviceConfigResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Отримання конфігурації комірок та UTC часу для ESP32",
+)
+def get_device_config(
+    firmware_version: str | None = Query(default=None, min_length=1, max_length=32),
+    ble_mac_address: str | None = Query(default=None, min_length=11, max_length=32),
+    rack: Rack = Depends(verify_device_token),
+    session: Session = Depends(get_db_session),
+) -> DeviceConfigResponse:
+    return TelemetryService(session).get_device_config(
+        authenticated_rack=rack,
+        firmware_version=firmware_version,
+        ble_mac_address=ble_mac_address,
+    )
+
+@telemetry_router.post(
+    "/calibration",
+    response_model=DeviceCalibrationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Синхронізація локального калібрування комірки з ESP32",
+)
+async def sync_device_calibration(
+    payload: DeviceCalibrationRequest,
+    rack: Rack = Depends(verify_device_token),
+    session: Session = Depends(get_db_session),
+) -> DeviceCalibrationResponse:
+    return await TelemetryService(session).ingest_device_calibration(
+        authenticated_rack=rack,
+        payload=payload,
+    )
+
 @telemetry_router.post(
     "/stream",
     response_model=TelemetryStreamResponse,
@@ -44,7 +81,7 @@ async def ingest_stream_telemetry(
     ctx: RequestContext = Depends(get_request_context),
     session: Session = Depends(get_db_session),
 ) -> TelemetryStreamResponse:
-    reading, cell_code, transition_recorded = await TelemetryService(session).ingest_stream(
+    reading, cell_code, transition_recorded, physical_state = await TelemetryService(session).ingest_stream(
         authenticated_rack=rack,
         payload=payload,
     )
@@ -52,7 +89,7 @@ async def ingest_stream_telemetry(
         reading_id=reading.id,
         cell_id=reading.cell_id,
         cell_code=cell_code,
-        physical_state="OCCUPIED" if reading.is_present else "EMPTY",
+        physical_state=physical_state,
         transition_recorded=transition_recorded,
         estimated_height=build_length_out(reading.estimated_height_mm, ctx),
     )

@@ -1,14 +1,21 @@
 from datetime import datetime, timezone
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import EntityNotFoundError, ValidationRuleError
-from app.models.enums import CellPhysicalState, IngestionMode
+from app.models.administration import CalibrationLog
+from app.models.enums import AuditActionType, CellPhysicalState, IngestionMode
 from app.models.rack import Rack
 from app.models.telemetry import StateTransition, TelemetryReading
 from app.repositories.booking_repository import BookingRepository
+from app.repositories.journal_repository import SettingsRepository
 from app.repositories.rack_repository import CellRepository, RackRepository
 from app.repositories.telemetry_repository import TelemetryRepository
 from app.schemas.telemetry import (
+    DeviceCalibrationRequest,
+    DeviceCalibrationResponse,
+    DeviceCellConfigOut,
+    DeviceConfigResponse,
     TelemetryBatchRequest,
     TelemetryBatchResponse,
     TelemetryStreamRequest,
@@ -23,14 +30,148 @@ class TelemetryService:
         self._racks = RackRepository(session)
         self._cells = CellRepository(session)
         self._bookings = BookingRepository(session)
+        self._settings = SettingsRepository(session)
         self._telemetry = TelemetryRepository(session)
         self._session = session
+
+    def _apply_rack_metadata(
+        self,
+        rack: Rack,
+        firmware_version: str | None = None,
+        ble_mac_address: str | None = None,
+    ) -> None:
+        rack.last_seen_at = datetime.now(timezone.utc)
+        if firmware_version:
+            rack.firmware_version = firmware_version.strip()
+        if ble_mac_address:
+            normalized_mac = ble_mac_address.strip().upper()
+            existing_owner = self._session.scalar(
+                select(Rack).where(Rack.ble_mac_address == normalized_mac)
+            )
+            if existing_owner is None or existing_owner.id == rack.id:
+                rack.ble_mac_address = normalized_mac
+
+    def get_device_config(
+        self,
+        authenticated_rack: Rack,
+        firmware_version: str | None = None,
+        ble_mac_address: str | None = None,
+    ) -> DeviceConfigResponse:
+        now_utc = datetime.now(timezone.utc)
+        self._apply_rack_metadata(
+            authenticated_rack,
+            firmware_version=firmware_version,
+            ble_mac_address=ble_mac_address,
+        )
+        cells = self._cells.list_by_rack(authenticated_rack.id)
+        self._telemetry.commit_changes(authenticated_rack)
+        return DeviceConfigResponse(
+            rack_code=authenticated_rack.code,
+            rack_name=authenticated_rack.name,
+            rows_count=authenticated_rack.rows_count,
+            cols_count=authenticated_rack.cols_count,
+            firmware_version=authenticated_rack.firmware_version,
+            server_time_utc=now_utc.isoformat().replace("+00:00", "Z"),
+            cells=[
+                DeviceCellConfigOut(
+                    cell_code=cell.cell_code,
+                    row_index=cell.row_index,
+                    col_index=cell.col_index,
+                    baseline_mm=cell.baseline_mm,
+                    threshold_delta_mm=cell.threshold_delta_mm,
+                    hysteresis_mm=cell.hysteresis_mm,
+                    debounce_ms=cell.debounce_ms,
+                    physical_state=cell.physical_state,
+                    logical_status=cell.logical_status,
+                )
+                for cell in cells
+            ],
+        )
+
+    async def ingest_device_calibration(
+        self,
+        authenticated_rack: Rack,
+        payload: DeviceCalibrationRequest,
+    ) -> DeviceCalibrationResponse:
+        if payload.rack_id != authenticated_rack.code:
+            raise ValidationRuleError(detail="rack_id mismatch with X-Device-Token")
+
+        cell = self._cells.get_by_rack_and_code(authenticated_rack.id, payload.cell_code)
+        if cell is None:
+            raise EntityNotFoundError(detail=f"{authenticated_rack.code}/{payload.cell_code}")
+
+        prev_baseline = cell.baseline_mm
+        cell.baseline_mm = payload.baseline_mm
+        cell.max_height_mm = payload.baseline_mm
+        cell.threshold_delta_mm = payload.threshold_delta_mm
+        cell.hysteresis_mm = payload.hysteresis_mm
+        cell.debounce_ms = payload.debounce_ms
+
+        self._apply_rack_metadata(
+            authenticated_rack,
+            firmware_version=payload.firmware_version,
+            ble_mac_address=payload.ble_mac_address,
+        )
+
+        log_entry = CalibrationLog(
+            cell_id=cell.id,
+            performed_by_id=None,
+            prev_baseline_mm=prev_baseline,
+            new_baseline_mm=payload.baseline_mm,
+            threshold_delta_mm=payload.threshold_delta_mm,
+            hysteresis_mm=payload.hysteresis_mm,
+            debounce_ms=payload.debounce_ms,
+            sample_sigma_mm=payload.sample_sigma_mm,
+            source=payload.source,
+        )
+        self._session.add(log_entry)
+        self._settings.record_audit_event(
+            action_type=AuditActionType.CELL_CALIBRATED.value,
+            target_entity=f"cell:{authenticated_rack.code}/{cell.cell_code}",
+            actor_user_id=None,
+            details_json={
+                "prev_baseline_mm": prev_baseline,
+                "new_baseline_mm": payload.baseline_mm,
+                "source": payload.source,
+                "sample_sigma_mm": payload.sample_sigma_mm,
+            },
+        )
+        self._telemetry.commit_changes(log_entry)
+
+        fsm_state, ui_color = resolve_fsm_and_color(cell.physical_state, cell.logical_status)
+        await ws_manager.broadcast(
+            [str(authenticated_rack.id), authenticated_rack.code],
+            {
+                "event": "CELL_CALIBRATED",
+                "rack_code": authenticated_rack.code,
+                "cell_code": cell.cell_code,
+                "prev_baseline_mm": prev_baseline,
+                "new_baseline_mm": cell.baseline_mm,
+                "sample_sigma_mm": payload.sample_sigma_mm,
+                "source": payload.source,
+                "fsm_state": fsm_state,
+                "ui_color": ui_color,
+                "calibrated_at": log_entry.calibrated_at.isoformat().replace("+00:00", "Z"),
+            },
+        )
+        return DeviceCalibrationResponse(
+            rack_code=authenticated_rack.code,
+            cell_code=cell.cell_code,
+            prev_baseline_mm=prev_baseline,
+            new_baseline_mm=log_entry.new_baseline_mm,
+            threshold_delta_mm=log_entry.threshold_delta_mm,
+            hysteresis_mm=log_entry.hysteresis_mm,
+            debounce_ms=log_entry.debounce_ms,
+            sample_sigma_mm=log_entry.sample_sigma_mm,
+            source=log_entry.source,
+            calibrated_at=log_entry.calibrated_at.isoformat().replace("+00:00", "Z"),
+        )
 
     async def ingest_stream(
         self,
         authenticated_rack: Rack,
         payload: TelemetryStreamRequest,
-    ) -> tuple[TelemetryReading, str, bool]:
+    ) -> tuple[TelemetryReading, str, bool, str]:
         if payload.rack_id != authenticated_rack.code:
             raise ValidationRuleError(detail="rack_id mismatch with X-Device-Token")
 
@@ -39,10 +180,17 @@ class TelemetryService:
             raise EntityNotFoundError(detail=f"{authenticated_rack.code}/{payload.cell_code}")
 
         recorded_at = payload.recorded_at or datetime.now(timezone.utc)
-        estimated_height = max(0, cell.baseline_mm - payload.distance_mm)
-        new_physical_state = (
-            CellPhysicalState.OCCUPIED.value if payload.is_present else CellPhysicalState.EMPTY.value
-        )
+        if payload.sensor_error:
+            new_physical_state = CellPhysicalState.SENSOR_ERROR.value
+            effective_is_present = False
+            estimated_height = 0
+        else:
+            effective_is_present = payload.is_present
+            new_physical_state = (
+                CellPhysicalState.OCCUPIED.value if effective_is_present else CellPhysicalState.EMPTY.value
+            )
+            estimated_height = max(0, cell.baseline_mm - payload.distance_mm)
+
         prev_state = cell.physical_state
         prev_distance = cell.last_distance_mm if cell.last_distance_mm is not None else cell.baseline_mm
 
@@ -52,7 +200,7 @@ class TelemetryService:
             distance_mm=payload.distance_mm,
             baseline_mm=cell.baseline_mm,
             estimated_height_mm=estimated_height,
-            is_present=payload.is_present,
+            is_present=effective_is_present,
             sigma_mm=payload.sigma_mm,
             signal_quality=payload.signal_quality,
             recorded_at=recorded_at,
@@ -60,9 +208,14 @@ class TelemetryService:
         self._session.add(reading)
 
         transition_recorded = False
-        if prev_state != new_physical_state and prev_state in (
+        valid_transition_states = (
             CellPhysicalState.EMPTY.value,
             CellPhysicalState.OCCUPIED.value,
+        )
+        if (
+            prev_state != new_physical_state
+            and prev_state in valid_transition_states
+            and new_physical_state in valid_transition_states
         ):
             active_booking = self._bookings.get_active_booking_for_cell(cell.id, recorded_at)
             transition = StateTransition(
@@ -79,7 +232,7 @@ class TelemetryService:
             self._session.add(transition)
             transition_recorded = True
 
-        cell.last_distance_mm = payload.distance_mm
+        cell.last_distance_mm = payload.distance_mm if not payload.sensor_error else None
         cell.physical_state = new_physical_state
         authenticated_rack.last_seen_at = datetime.now(timezone.utc)
         self._telemetry.commit_changes(reading)
@@ -119,7 +272,7 @@ class TelemetryService:
             cell=cell,
             recorded_at=recorded_at,
         )
-        return reading, cell.cell_code, transition_recorded
+        return reading, cell.cell_code, transition_recorded, cell.physical_state
 
     async def ingest_batch(
         self,

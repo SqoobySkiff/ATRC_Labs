@@ -31,8 +31,8 @@ def test_rack_and_cell_repository_queries(db_session: Session) -> None:
     assert rack is not None
     loaded = rack_repo.get_with_cells(rack.id)
     assert loaded is not None
-    assert len(loaded.cells) == 6
-    assert loaded.cells[0].cell_code == "A1"
+    assert len(loaded.cells) == 4
+    assert [c.cell_code for c in loaded.cells] == ["A1", "A2", "A3", "A4"]
     assert loaded.cells[0].build_qr_uri(rack.code).startswith("smartrack://v1/rack/rack-lab-01/cell/A1?token=")
 
 def test_telemetry_repository_batch_deduplication(db_session: Session) -> None:

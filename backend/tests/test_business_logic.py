@@ -46,6 +46,21 @@ def test_discrepancy_rules_evaluate_and_one_click_neighbor_swap(
     student = db_session.scalar(select(User).where(User.email == "vadym.karban@nure.ua"))
     assert item_osc and item_mm and student
 
+    cell_a1 = cells["A1"]
+    booking_a1 = Booking(
+        cell_id=cell_a1.id,
+        item_id=item_osc.id,
+        user_id=student.id,
+        booked_by_label=student.public_label,
+        start_time=now_utc - timedelta(hours=1),
+        end_time=now_utc + timedelta(hours=2),
+        status=BookingStatus.CONFIRMED.value,
+    )
+    db_session.add(booking_a1)
+    cell_a1.physical_state = CellPhysicalState.OCCUPIED.value
+    cell_a1.logical_status = CellLogicalStatus.CONFIRMED_OCCUPIED.value
+    cell_a1.last_distance_mm = 250
+
     cell_a2 = cells["A2"]
     cell_a3 = cells["A3"]
     booking_a2 = Booking(
@@ -77,9 +92,9 @@ def test_discrepancy_rules_evaluate_and_one_click_neighbor_swap(
         )
     )
 
-    cell_b1 = cells["B1"]
-    booking_b1 = Booking(
-        cell_id=cell_b1.id,
+    cell_a4 = cells["A4"]
+    booking_a4 = Booking(
+        cell_id=cell_a4.id,
         item_id=item_mm.id,
         user_id=student.id,
         booked_by_label=student.public_label,
@@ -87,12 +102,9 @@ def test_discrepancy_rules_evaluate_and_one_click_neighbor_swap(
         end_time=now_utc + timedelta(hours=1),
         status=BookingStatus.ACTIVE.value,
     )
-    db_session.add(booking_b1)
-    cell_b1.physical_state = CellPhysicalState.EMPTY.value
-    cell_b1.logical_status = CellLogicalStatus.RESERVED_AWAITING.value
-
-    cell_a1 = cells["A1"]
-    cell_a1.last_distance_mm = 250
+    db_session.add(booking_a4)
+    cell_a4.physical_state = CellPhysicalState.EMPTY.value
+    cell_a4.logical_status = CellLogicalStatus.RESERVED_AWAITING.value
 
     db_session.commit()
 
@@ -103,7 +115,7 @@ def test_discrepancy_rules_evaluate_and_one_click_neighbor_swap(
     )
     assert eval_resp.status_code == 200
     body = eval_resp.json()
-    assert body["evaluated_cells"] == 6
+    assert body["evaluated_cells"] == 4
     created_rules = {d["rule_code"]: d for d in body["created"]}
 
     assert DiscrepancyRuleCode.DISC_03_NEIGHBOR_SWAP.value in created_rules
@@ -172,9 +184,9 @@ def test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay(
     student = db_session.scalar(select(User).where(User.email == "vadym.karban@nure.ua"))
     assert item_mm and student
 
-    cell_a2 = cells["A2"]
+    cell_a1 = cells["A1"]
     b_fictitious = Booking(
-        cell_id=cell_a2.id,
+        cell_id=cell_a1.id,
         item_id=item_mm.id,
         user_id=student.id,
         booked_by_label=student.public_label,
@@ -187,7 +199,7 @@ def test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay(
     db_session.add(
         PlacementEvent(
             booking_id=b_fictitious.id,
-            cell_id=cell_a2.id,
+            cell_id=cell_a1.id,
             actor_user_id=student.id,
             event_type=PlacementEventType.PLACEMENT_CONFIRMED.value,
             source_channel=SourceChannel.ANDROID_QR.value,
@@ -196,12 +208,12 @@ def test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay(
             created_at=now_utc - timedelta(seconds=120),
         )
     )
-    cell_a2.physical_state = CellPhysicalState.EMPTY.value
-    cell_a2.logical_status = CellLogicalStatus.CONFIRMED_OCCUPIED.value
+    cell_a1.physical_state = CellPhysicalState.EMPTY.value
+    cell_a1.logical_status = CellLogicalStatus.CONFIRMED_OCCUPIED.value
 
-    cell_a3 = cells["A3"]
+    cell_a2 = cells["A2"]
     b_premature = Booking(
-        cell_id=cell_a3.id,
+        cell_id=cell_a2.id,
         item_id=item_mm.id,
         user_id=student.id,
         booked_by_label=student.public_label,
@@ -214,7 +226,7 @@ def test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay(
     db_session.add(
         PlacementEvent(
             booking_id=b_premature.id,
-            cell_id=cell_a3.id,
+            cell_id=cell_a2.id,
             actor_user_id=student.id,
             event_type=PlacementEventType.PLACEMENT_CONFIRMED.value,
             source_channel=SourceChannel.ANDROID_QR.value,
@@ -225,7 +237,7 @@ def test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay(
     )
     db_session.add(
         StateTransition(
-            cell_id=cell_a3.id,
+            cell_id=cell_a2.id,
             matched_booking_id=b_premature.id,
             from_state=CellPhysicalState.OCCUPIED.value,
             to_state=CellPhysicalState.EMPTY.value,
@@ -236,16 +248,16 @@ def test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay(
             occurred_at=now_utc - timedelta(minutes=2),
         )
     )
-    cell_a3.physical_state = CellPhysicalState.EMPTY.value
-    cell_a3.logical_status = CellLogicalStatus.CONFIRMED_OCCUPIED.value
+    cell_a2.physical_state = CellPhysicalState.EMPTY.value
+    cell_a2.logical_status = CellLogicalStatus.CONFIRMED_OCCUPIED.value
 
-    cell_b1 = cells["B1"]
-    cell_b1.physical_state = CellPhysicalState.OCCUPIED.value
-    cell_b1.logical_status = CellLogicalStatus.FREE.value
-    cell_b1.last_distance_mm = 180
+    cell_a3 = cells["A3"]
+    cell_a3.physical_state = CellPhysicalState.OCCUPIED.value
+    cell_a3.logical_status = CellLogicalStatus.FREE.value
+    cell_a3.last_distance_mm = 180
     db_session.add(
         StateTransition(
-            cell_id=cell_b1.id,
+            cell_id=cell_a3.id,
             from_state=CellPhysicalState.EMPTY.value,
             to_state=CellPhysicalState.OCCUPIED.value,
             prev_distance_mm=300,
@@ -256,9 +268,9 @@ def test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay(
         )
     )
 
-    cell_b3 = cells["B3"]
+    cell_a4 = cells["A4"]
     b_overstay = Booking(
-        cell_id=cell_b3.id,
+        cell_id=cell_a4.id,
         item_id=item_mm.id,
         user_id=student.id,
         booked_by_label=student.public_label,
@@ -267,9 +279,9 @@ def test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay(
         status=BookingStatus.CONFIRMED.value,
     )
     db_session.add(b_overstay)
-    cell_b3.physical_state = CellPhysicalState.OCCUPIED.value
-    cell_b3.logical_status = CellLogicalStatus.CONFIRMED_OCCUPIED.value
-    cell_b3.last_distance_mm = 235
+    cell_a4.physical_state = CellPhysicalState.OCCUPIED.value
+    cell_a4.logical_status = CellLogicalStatus.CONFIRMED_OCCUPIED.value
+    cell_a4.last_distance_mm = 235
 
     db_session.commit()
 
@@ -433,8 +445,8 @@ def test_mathematical_analytics_recompute_summary_and_csv_export(
     )
     assert summary_resp.status_code == 200
     summary = summary_resp.json()
-    assert summary["total_cells"] == 6
-    assert len(summary["sensor_health"]) == 6
+    assert summary["total_cells"] == 4
+    assert len(summary["sensor_health"]) == 4
 
     csv_resp = client.get(
         f"/api/v1/analytics/aggregates/export?period_date={target_day.isoformat()}",

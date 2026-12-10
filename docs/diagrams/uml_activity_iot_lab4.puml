@@ -1,0 +1,86 @@
+@startuml uml_activity_iot_lab4
+!pragma useVerticalIf on
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam wrapWidth 260
+skinparam activity {
+  BackgroundColor #F8FAFC
+  BorderColor #3B6EA5
+  FontColor #111827
+  DiamondBackgroundColor #FEF3C7
+  DiamondBorderColor #B45309
+  StartColor #2D7D46
+  EndColor #9E3B3B
+}
+skinparam partition {
+  BorderColor #64748B
+  BackgroundColor #FFFFFF
+}
+
+title UML-діаграма діяльності IoT-клієнта SmartRack (ESP32 Firmware)
+
+start
+partition "Ініціалізація вузла ESP32" {
+  :Завантаження конфігурації з NVS Preferences\n(Wi-Fi, URL, token, BLE PIN, A1..A4);
+  :Монтування LittleFS та перевірка CRC32\nкільцевого буфера (/ringbuf.bin);
+  :Ініціалізація I2C (21/22), PCA9548A (0x70)\nта 4 окремих інстансів VL53L0X (0x29);
+  :Запуск BLE GATT-сервера (0xA000)\nта підключення до Wi-Fi / NTP;
+  if (Сервер доступний?) then (так)
+    :GET /api/v1/telemetry/config\n(оновлення порогів і UTC-часу);
+  else (ні)
+    :Продовжити автономну роботу з параметрами NVS;
+  endif
+}
+
+partition "Головний цикл опитування (10 Гц)" {
+  :Опитування Serial CLI та перевірка\nвідкладених команд BLE (portMUX);
+  if (Є команда калібрування або конфігурації?) then (так)
+    if (Авторизація BLE PIN або Serial CLI?) then (так)
+      :Збір 25 валідних вимірів, обчислення\nсереднього B та СКО sigma;
+      if (valid >= 15 і sigma <= 15 мм?) then (так)
+        :Збереження у NVS та скидання DSP;
+        :POST /api/v1/telemetry/calibration;
+      else (ні)
+        :Відхилення калібрування (UNSTABLE_SIGNAL);
+      endif
+    else (ні)
+      :Повернути помилку UNAUTHORIZED;
+    endif
+  else (ні)
+  endif
+
+  :Цикл по комірках i = A1..A4:\nвибір каналу muxChannel[i] та читання VL53L0X;
+  if (Валідний вимір ToF?) then (так)
+    :Етап 1: Медіанний фільтр (вікно 5);
+    :Етап 2: Експоненціальне згладжування (EMA alpha=0.3);
+    :Етап 3: Тригер Шмітта (T_enter, T_exit з гістерезисом);
+    :Етап 4: Таймер стабілізації (Debounce 3000 мс);
+    :Розрахунок висоти H_est і ковзного СКО sigma;
+  else (ні)
+    :Фіксація лічильника помилок;\nпісля 5 збоїв -> SENSOR_ERROR і reinit;
+  endif
+
+  if (Зміна стану, зміна висоти >= 15 мм або heartbeat 15 с?) then (так)
+    if (Wi-Fi активний та POST /telemetry/stream == 201?) then (так)
+      :Доставка підтверджена;
+    else (ні)
+      :Запис у кільцевий буфер LittleFS з CRC32\n(FIFO-витіснення при 1000+ записів);
+    endif
+  else (ні)
+  endif
+
+  if (Мережа активна і буфер LittleFS не порожній?) then (так)
+    :Пакетна відправка до 25 записів\nу POST /api/v1/telemetry/batch;
+    if (HTTP == 200 OK?) then (так)
+      :consume() записів з кільцевого буфера;
+    else (ні)
+      :Зберегти записи до наступної спроби;
+    endif
+  else (ні)
+  endif
+}
+
+stop
+@enduml

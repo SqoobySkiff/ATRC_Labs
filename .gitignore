@@ -21,6 +21,7 @@ backups/
 # IoT Firmware (PlatformIO / Arduino / ESP32)
 firmware/.pio/
 firmware/.vscode/
+firmware/smartrack_node/local_secrets.h
 *.bin
 *.elf
 *.map

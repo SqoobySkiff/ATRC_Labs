@@ -189,9 +189,9 @@ def test_stream_batch_and_websocket_live_push(client: TestClient) -> None:
         "rack_id": "rack-lab-01",
         "firmware_version": "1.2.1",
         "sent_at": datetime.now(timezone.utc).isoformat(),
-        "readings": [
+            "readings": [
             {
-                "cell_code": "B1",
+                "cell_code": "A4",
                 "timestamp": t_batch.isoformat(),
                 "distance_mm": 190,
                 "baseline_mm": 300,
@@ -268,3 +268,74 @@ def test_i18n_units_collation_and_gdpr_lifecycle(client: TestClient) -> None:
         json={"email": "gdpr.student@nure.ua", "password": "StrongPassword123!"},
     )
     assert retry_login.status_code == 401
+
+def test_device_config_sync_and_calibration_endpoint(client: TestClient) -> None:
+    bad_cfg = client.get(
+        "/api/v1/telemetry/config",
+        headers={"X-Device-Token": "wrong-token", "X-Rack-Code": "rack-lab-01"},
+    )
+    assert bad_cfg.status_code == 401
+
+    dev_headers = {"X-Device-Token": DEMO_RACK_DEVICE_TOKEN, "X-Rack-Code": "rack-lab-01"}
+    cfg_resp = client.get(
+        "/api/v1/telemetry/config",
+        params={"firmware_version": "1.3.1", "ble_mac_address": "12:34:56:78:9a:bc"},
+        headers=dev_headers,
+    )
+    assert cfg_resp.status_code == 200, cfg_resp.text
+    cfg_body = cfg_resp.json()
+    assert cfg_body["rack_code"] == "rack-lab-01"
+    assert cfg_body["rows_count"] == 1
+    assert cfg_body["cols_count"] == 4
+    assert cfg_body["firmware_version"] == "1.3.1"
+    assert [c["cell_code"] for c in cfg_body["cells"]] == ["A1", "A2", "A3", "A4"]
+    assert cfg_body["server_time_utc"].endswith("Z")
+
+    cal_resp = client.post(
+        "/api/v1/telemetry/calibration",
+        json={
+            "rack_id": "rack-lab-01",
+            "cell_code": "A1",
+            "baseline_mm": 265,
+            "threshold_delta_mm": 25,
+            "hysteresis_mm": 10,
+            "debounce_ms": 3000,
+            "sample_sigma_mm": 1.15,
+            "source": "DEVICE_CLI",
+            "firmware_version": "1.3.1",
+        },
+        headers=dev_headers,
+    )
+    assert cal_resp.status_code == 200, cal_resp.text
+    cal_data = cal_resp.json()
+    assert cal_data["new_baseline_mm"] == 265
+    assert cal_data["sample_sigma_mm"] == 1.15
+    assert cal_data["source"] == "DEVICE_CLI"
+
+    err_resp = client.post(
+        "/api/v1/telemetry/stream",
+        json={
+            "rack_id": "rack-lab-01",
+            "cell_code": "A1",
+            "distance_mm": 0,
+            "is_present": False,
+            "sensor_error": True,
+            "signal_quality": 0.0,
+        },
+        headers=dev_headers,
+    )
+    assert err_resp.status_code == 201, err_resp.text
+    assert err_resp.json()["physical_state"] == "SENSOR_ERROR"
+    assert err_resp.json()["transition_recorded"] is False
+
+    admin_token = _login(client, "admin@nure.ua", "AdminPass123!")
+    admin_hdr = {"Authorization": f"Bearer {admin_token}"}
+    racks = client.get("/api/v1/racks", headers=admin_hdr).json()
+    rack_id = racks[0]["id"]
+    cells = client.get(f"/api/v1/racks/{rack_id}/scheme", headers=admin_hdr).json()["cells"]
+    cell_a1 = next(c for c in cells if c["cell_code"] == "A1")
+    assert cell_a1["baseline"]["mm"] == 265
+    logs = client.get(f"/api/v1/cells/{cell_a1['id']}/calibration-logs", headers=admin_hdr).json()
+    assert len(logs) == 1
+    assert logs[0]["source"] == "DEVICE_CLI"
+    assert logs[0]["sample_sigma_mm"] == 1.15
