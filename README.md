@@ -16,7 +16,7 @@
 
 ```text
 .
-├── docker-compose.yml       # Повне розгортання: PostgreSQL 16 + FastAPI Backend із healthcheck та volumes
+├── docker-compose.yml       # Повне розгортання: PostgreSQL 16 + FastAPI Backend + Nginx React Web UI
 ├── backend/                 # Серверна частина: Python 3.11, FastAPI, SQLAlchemy 2.0, Alembic, pytest
 │   ├── Dockerfile           # Образ серверної частини (автоміграції Alembic + seed + Uvicorn :8000)
 │   ├── alembic/             # Міграції схеми PostgreSQL 16 (14 таблиць у 3НФ)
@@ -25,7 +25,7 @@
 │   └── tests/               # Модульні та інтеграційні тести (20 тестів pytest на PostgreSQL)
 ├── firmware/                # IoT-клієнт ESP32-WROOM-32 + PCA9548A + 4x VL53L0X (1x4: A1–A4)
 │   └── smartrack_node/      # Модульний Arduino-скетч (4-етапний DSP, LittleFS CRC32, BLE GATT, Serial CLI, NVS)
-├── web/                     # Вебклієнт (запланований наступний етап)
+├── web/                     # Вебклієнт: React 18, TypeScript, Tailwind CSS, WebSocket, Recharts + Nginx :3000
 ├── mobile/                  # Мобільний клієнт Android (запланований наступний етап)
 ├── infra/                   # Конфігурації інфраструктури та ініціалізація сервісів
 │   └── postgres/            # SQL-скрипти ініціалізації баз даних (smartrack, smartrack_test)
@@ -37,16 +37,16 @@
 
 ## Швидке розгортання однією командою (Docker Compose)
 
-1. **Зібрати та запустити повний стек (`smartrack-postgres` + `smartrack-backend`):**
+1. **Зібрати та запустити повний стек (`smartrack-postgres` + `smartrack-backend` + `smartrack-web`):**
    ```bash
    docker compose up -d --build
    docker compose ps
    ```
-   Сервер автоматично застосовує міграції Alembic (`alembic upgrade head`), ініціалізує чисту конфігурацію стелажа **1×4 (`A1–A4`)** без дублювання вже відкаліброваних значень та відкриває API на порту `8000` (Swagger UI: `http://127.0.0.1:8000/docs`).
+   Сервер автоматично застосовує міграції Alembic (`alembic upgrade head`), ініціалізує чисту конфігурацію стелажа **1×4 (`A1–A4`)** без дублювання вже відкаліброваних значень, відкриває API на порту `8000` (Swagger UI: `http://127.0.0.1:8000/docs`) та вебклієнт *Control Room* на порту `3000` (`http://127.0.0.1:3000`).
 
-2. **Перевірити розгортання димовим тестом:**
+2. **Перевірити розгортання димовим тестом (через Backend та Nginx-проксі):**
    ```bash
-   python backend/scripts/smoke_test.py --base-url http://127.0.0.1:8000
+   python backend/scripts/smoke_test.py --base-url http://127.0.0.1:3000
    ```
 
 ## Локальний запуск для розробки та тестування (`backend/`)
