@@ -86,6 +86,7 @@ class CellOut(BaseModel):
     rack_id: UUID
     rack_code: str
     cell_code: str
+    sensor_code: str
     row_index: int
     col_index: int
     qr_token: str
@@ -115,6 +116,21 @@ class RackSchemeOut(BaseModel):
 
     rack: RackOut
     cells: list[CellOut]
+
+class RackLayoutCellUpdate(BaseModel):
+
+    cell_id: UUID
+    row_index: int = Field(ge=1, le=12)
+    col_index: int = Field(ge=1, le=12)
+    sensor_code: str = Field(min_length=1, max_length=16)
+    cell_code: str | None = Field(default=None, min_length=1, max_length=16)
+
+class RackLayoutUpdateRequest(BaseModel):
+
+    rows_count: int = Field(ge=1, le=12)
+    cols_count: int = Field(ge=1, le=12)
+    transfer_sensor_calibration: bool = True
+    cells: list[RackLayoutCellUpdate]
 
 class ItemCreateRequest(BaseModel):
 

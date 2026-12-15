@@ -24,6 +24,7 @@ from app.schemas.rack import (
     ItemOut,
     ItemUpdateRequest,
     RackCreateRequest,
+    RackLayoutUpdateRequest,
     RackOut,
     RackSchemeOut,
     RackUpdateRequest,
@@ -31,6 +32,7 @@ from app.schemas.rack import (
 )
 from app.services.cell_service import CellService, ItemService
 from app.services.rack_service import RackService
+from app.services.ws_manager import ws_manager
 
 racks_router = APIRouter(prefix="/racks", tags=["Стелажі та 2D-схема (Racks)"])
 cells_router = APIRouter(prefix="/cells", tags=["Комірки, QR та BLE-калібрування (Cells)"])
@@ -91,9 +93,33 @@ def get_rack_scheme(
     session: Session = Depends(get_db_session),
 ) -> RackSchemeOut:
     rack = RackService(session).get_rack_scheme(rack_id)
+    ordered_cells = sorted(rack.cells, key=lambda c: (c.row_index, c.col_index))
     return RackSchemeOut(
         rack=to_rack_out(rack, ctx),
-        cells=[to_cell_out(cell, rack.code, ctx) for cell in rack.cells],
+        cells=[to_cell_out(cell, rack.code, ctx) for cell in ordered_cells],
+    )
+
+@racks_router.put(
+    "/{rack_id}/layout",
+    response_model=RackSchemeOut,
+    summary="Оновлення 2D-сітки та прив'язки датчиків стелажа",
+)
+async def update_rack_layout(
+    rack_id: UUID,
+    payload: RackLayoutUpdateRequest,
+    admin_user: User = Depends(require_roles(UserRole.ADMIN.value, UserRole.LAB_MANAGER.value)),
+    ctx: RequestContext = Depends(get_request_context),
+    session: Session = Depends(get_db_session),
+) -> RackSchemeOut:
+    rack = RackService(session).update_rack_layout(rack_id, payload, admin_user.id)
+    ordered_cells = sorted(rack.cells, key=lambda c: (c.row_index, c.col_index))
+    await ws_manager.broadcast(
+        [str(rack.id), rack.code],
+        {"event": "RACK_LAYOUT_UPDATED", "rack_code": rack.code},
+    )
+    return RackSchemeOut(
+        rack=to_rack_out(rack, ctx),
+        cells=[to_cell_out(cell, rack.code, ctx) for cell in ordered_cells],
     )
 
 @racks_router.post(

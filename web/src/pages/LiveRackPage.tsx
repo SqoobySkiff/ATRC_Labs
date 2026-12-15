@@ -1,8 +1,20 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Cpu, KeyRound, Plus, Printer, Radio, RefreshCw, Search, Trash2, X } from "lucide-react";
+import {
+  Cpu,
+  KeyRound,
+  Plus,
+  Printer,
+  Radio,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { api } from "../api/client";
 import { CellInspectorModal } from "../components/CellInspectorModal";
 import { QrPrintModal } from "../components/QrPrintModal";
+import { RackLayoutEditor, SensorMotionMap } from "../components/RackLayoutEditor";
 import { ShelfBayCard } from "../components/ShelfBayCard";
 import { useApp } from "../context/AppContext";
 import { LiveEventEntry } from "../hooks/useRackWebSocket";
@@ -23,6 +35,7 @@ interface LiveRackPageProps {
   items: ItemOut[];
   transitions: StateTransitionOut[];
   sensorHealth: CellSignalHealthOut[];
+  motionBySensor: SensorMotionMap;
   wsEvents: LiveEventEntry[];
   onClearWsEvents: () => void;
   highlightedCellCode: string | null;
@@ -37,6 +50,7 @@ export function LiveRackPage({
   items,
   transitions,
   sensorHealth,
+  motionBySensor,
   wsEvents,
   onClearWsEvents,
   highlightedCellCode,
@@ -45,6 +59,7 @@ export function LiveRackPage({
   const { user, locale, notify, t } = useApp();
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [inspectCell, setInspectCell] = useState<CellOut | null>(null);
+  const [editMode, setEditMode] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -185,6 +200,21 @@ export function LiveRackPage({
             {t("printQrBtn")}
           </button>
 
+          {isManagerOrAdmin && activeRack && (
+            <button
+              type="button"
+              onClick={() => setEditMode((v) => !v)}
+              className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
+                editMode
+                  ? "bg-indigo-600 text-white border-indigo-500 shadow"
+                  : "border-indigo-500/40 bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              {t("editLayoutBtn")}
+            </button>
+          )}
+
           {isManagerOrAdmin && (
             <button
               type="button"
@@ -311,24 +341,48 @@ export function LiveRackPage({
         </button>
       </form>
 
-      <div className={`grid ${gridColsClass} gap-4 2xl:gap-6`}>
-        {cells.map((cell) => (
-          <ShelfBayCard
-            key={cell.id}
-            cell={cell}
-            sensorHealth={sensorHealth.find((s) => s.cell_id === cell.id)}
-            isLiveHighlighted={highlightedCellCode === cell.cell_code}
-            onInspect={(c) => {
-              setInspectTab("overview");
-              setInspectCell(c);
-            }}
-            onQuickBook={(c) => {
-              setInspectTab("book");
-              setInspectCell(c);
-            }}
-          />
-        ))}
-      </div>
+      {editMode && activeRack ? (
+        <RackLayoutEditor
+          rack={activeRack}
+          cells={cells}
+          motionBySensor={motionBySensor}
+          onSaved={async () => {
+            setEditMode(false);
+            await onRefresh();
+          }}
+          onCancel={() => setEditMode(false)}
+        />
+      ) : (
+        <div
+          className={`grid ${gridColsClass} md:[grid-template-columns:var(--rack-cols)] gap-4 2xl:gap-6`}
+          style={{ ["--rack-cols" as string]: `repeat(${Math.max(1, activeRack?.cols_count ?? 4)}, minmax(0, 1fr))` }}
+        >
+          {cells.map((cell) => (
+            <div
+              key={cell.id}
+              className="md:[grid-row-start:var(--r)] md:[grid-column-start:var(--c)]"
+              style={{
+                ["--r" as string]: cell.row_index,
+                ["--c" as string]: cell.col_index,
+              }}
+            >
+              <ShelfBayCard
+                cell={cell}
+                sensorHealth={sensorHealth.find((s) => s.cell_id === cell.id)}
+                isLiveHighlighted={highlightedCellCode === cell.cell_code}
+                onInspect={(c) => {
+                  setInspectTab("overview");
+                  setInspectCell(c);
+                }}
+                onQuickBook={(c) => {
+                  setInspectTab("book");
+                  setInspectCell(c);
+                }}
+              />
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 2xl:gap-6">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4">

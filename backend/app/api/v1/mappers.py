@@ -58,6 +58,7 @@ def to_cell_out(cell: Cell, rack_code: str, ctx: RequestContext) -> CellOut:
         rack_id=cell.rack_id,
         rack_code=rack_code,
         cell_code=cell.cell_code,
+        sensor_code=cell.sensor_code,
         row_index=cell.row_index,
         col_index=cell.col_index,
         qr_token=cell.qr_token,

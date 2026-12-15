@@ -21,6 +21,7 @@ class Cell(Base):
     __table_args__ = (
         UniqueConstraint("rack_id", "cell_code", name="uq_cells_rack_code"),
         UniqueConstraint("rack_id", "row_index", "col_index", name="uq_cells_rack_position"),
+        UniqueConstraint("rack_id", "sensor_code", name="uq_cells_rack_sensor_code"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -31,6 +32,7 @@ class Cell(Base):
         index=True,
     )
     cell_code: Mapped[str] = mapped_column(String(16), nullable=False)
+    sensor_code: Mapped[str] = mapped_column(String(16), nullable=False)
     row_index: Mapped[int] = mapped_column(Integer, nullable=False)
     col_index: Mapped[int] = mapped_column(Integer, nullable=False)
     qr_token: Mapped[str] = mapped_column(String(96), unique=True, nullable=False, index=True)

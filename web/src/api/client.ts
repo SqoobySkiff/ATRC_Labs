@@ -18,6 +18,7 @@ import {
   LocalizedMessageOut,
   PlacementEventOut,
   RackAnalyticsSummaryOut,
+  RackLayoutUpdateRequest,
   RackOut,
   RackSchemeOut,
   RackWithTokenOut,
@@ -161,6 +162,8 @@ export const api = {
     update: (rackId: string, payload: { name?: string; location?: string; status?: string }) =>
       apiRequest<RackOut>(`/racks/${rackId}`, { method: "PATCH", body: payload }),
     getScheme: (rackId: string) => apiRequest<RackSchemeOut>(`/racks/${rackId}/scheme`),
+    updateLayout: (rackId: string, payload: RackLayoutUpdateRequest) =>
+      apiRequest<RackSchemeOut>(`/racks/${rackId}/layout`, { method: "PUT", body: payload }),
     regenerateToken: (rackId: string) =>
       apiRequest<RackWithTokenOut>(`/racks/${rackId}/regenerate-device-token`, { method: "POST" }),
   },

@@ -63,7 +63,7 @@ class TelemetryService:
             firmware_version=firmware_version,
             ble_mac_address=ble_mac_address,
         )
-        cells = self._cells.list_by_rack(authenticated_rack.id)
+        cells = sorted(self._cells.list_by_rack(authenticated_rack.id), key=lambda c: c.sensor_code)
         self._telemetry.commit_changes(authenticated_rack)
         return DeviceConfigResponse(
             rack_code=authenticated_rack.code,
@@ -74,7 +74,7 @@ class TelemetryService:
             server_time_utc=now_utc.isoformat().replace("+00:00", "Z"),
             cells=[
                 DeviceCellConfigOut(
-                    cell_code=cell.cell_code,
+                    cell_code=cell.sensor_code,
                     row_index=cell.row_index,
                     col_index=cell.col_index,
                     baseline_mm=cell.baseline_mm,
@@ -96,7 +96,9 @@ class TelemetryService:
         if payload.rack_id != authenticated_rack.code:
             raise ValidationRuleError(detail="rack_id mismatch with X-Device-Token")
 
-        cell = self._cells.get_by_rack_and_code(authenticated_rack.id, payload.cell_code)
+        cell = self._cells.get_by_rack_and_sensor_code(authenticated_rack.id, payload.cell_code)
+        if cell is None:
+            cell = self._cells.get_by_rack_and_code(authenticated_rack.id, payload.cell_code)
         if cell is None:
             raise EntityNotFoundError(detail=f"{authenticated_rack.code}/{payload.cell_code}")
 
@@ -145,6 +147,7 @@ class TelemetryService:
                 "event": "CELL_CALIBRATED",
                 "rack_code": authenticated_rack.code,
                 "cell_code": cell.cell_code,
+                "sensor_code": cell.sensor_code,
                 "prev_baseline_mm": prev_baseline,
                 "new_baseline_mm": cell.baseline_mm,
                 "sample_sigma_mm": payload.sample_sigma_mm,
@@ -175,7 +178,9 @@ class TelemetryService:
         if payload.rack_id != authenticated_rack.code:
             raise ValidationRuleError(detail="rack_id mismatch with X-Device-Token")
 
-        cell = self._cells.get_by_rack_and_code(authenticated_rack.id, payload.cell_code)
+        cell = self._cells.get_by_rack_and_sensor_code(authenticated_rack.id, payload.cell_code)
+        if cell is None:
+            cell = self._cells.get_by_rack_and_code(authenticated_rack.id, payload.cell_code)
         if cell is None:
             raise EntityNotFoundError(detail=f"{authenticated_rack.code}/{payload.cell_code}")
 
@@ -245,6 +250,7 @@ class TelemetryService:
                 "event": "CELL_DISTANCE_UPDATED",
                 "rack_code": authenticated_rack.code,
                 "cell_code": cell.cell_code,
+                "sensor_code": cell.sensor_code,
                 "distance_mm": payload.distance_mm,
                 "estimated_height_mm": estimated_height,
                 "physical_state": cell.physical_state,
@@ -261,6 +267,7 @@ class TelemetryService:
                     "event": "TRANSITION_OCCURRED",
                     "rack_code": authenticated_rack.code,
                     "cell_code": cell.cell_code,
+                    "sensor_code": cell.sensor_code,
                     "from_state": prev_state,
                     "to_state": new_physical_state,
                     "derived_height_mm": estimated_height,
@@ -283,7 +290,7 @@ class TelemetryService:
             raise ValidationRuleError(detail="rack_id mismatch with X-Device-Token")
 
         cells = self._cells.list_by_rack(authenticated_rack.id)
-        cell_map = {cell.cell_code: cell for cell in cells}
+        cell_map = {cell.sensor_code: cell for cell in cells}
 
         reading_rows: list[dict] = []
         latest_reading_by_cell: dict[str, tuple[datetime, int, bool]] = {}

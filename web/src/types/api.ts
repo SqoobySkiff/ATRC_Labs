@@ -75,6 +75,7 @@ export interface CellOut {
   rack_id: string;
   rack_code: string;
   cell_code: string;
+  sensor_code: string;
   row_index: number;
   col_index: number;
   qr_token: string;
@@ -96,6 +97,21 @@ export interface CellOut {
 export interface RackSchemeOut {
   rack: RackOut;
   cells: CellOut[];
+}
+
+export interface RackLayoutCellUpdate {
+  cell_id: string;
+  row_index: number;
+  col_index: number;
+  sensor_code: string;
+  cell_code?: string;
+}
+
+export interface RackLayoutUpdateRequest {
+  rows_count: number;
+  cols_count: number;
+  transfer_sensor_calibration: boolean;
+  cells: RackLayoutCellUpdate[];
 }
 
 export interface CellQrLookupOut {
@@ -348,9 +364,16 @@ export interface CertificateIssuedOut extends CertificateOut {
 }
 
 export interface WsRackEvent {
-  event: "CELL_DISTANCE_UPDATED" | "TRANSITION_OCCURRED" | "CELL_CALIBRATED" | "DISCREPANCY_DETECTED" | string;
+  event:
+    | "CELL_DISTANCE_UPDATED"
+    | "TRANSITION_OCCURRED"
+    | "CELL_CALIBRATED"
+    | "DISCREPANCY_DETECTED"
+    | "RACK_LAYOUT_UPDATED"
+    | string;
   rack_code?: string;
   cell_code?: string;
+  sensor_code?: string;
   distance_mm?: number;
   estimated_height_mm?: number;
   estimated_object_height_mm?: number;

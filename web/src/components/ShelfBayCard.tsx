@@ -170,7 +170,12 @@ export function ShelfBayCard({
         </div>
 
         <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800/80 flex items-center justify-between text-[11px] font-mono">
-          <span className="text-slate-500">VL53L0X</span>
+          <span className="text-slate-500">
+            VL53L0X
+            {cell.sensor_code && cell.sensor_code !== cell.cell_code && (
+              <span className="ml-1.5 text-sky-400 font-bold">← {cell.sensor_code}</span>
+            )}
+          </span>
           <span
             className={`font-bold ${
               isSensorError

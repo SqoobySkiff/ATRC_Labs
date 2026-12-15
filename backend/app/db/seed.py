@@ -82,15 +82,16 @@ def seed_database(session: Session) -> None:
         session.add(rack)
         session.flush()
 
-    for row_idx in range(1, rack.rows_count + 1):
-        row_letter = chr(ord("A") + row_idx - 1)
-        for col_idx in range(1, rack.cols_count + 1):
-            code = f"{row_letter}{col_idx}"
-            cell = session.scalar(select(Cell).where(Cell.rack_id == rack.id, Cell.cell_code == code))
-            if cell is None:
+    existing_cells = session.scalars(select(Cell).where(Cell.rack_id == rack.id)).all()
+    if not existing_cells:
+        for row_idx in range(1, rack.rows_count + 1):
+            row_letter = chr(ord("A") + row_idx - 1)
+            for col_idx in range(1, rack.cols_count + 1):
+                code = f"{row_letter}{col_idx}"
                 cell = Cell(
                     rack_id=rack.id,
                     cell_code=code,
+                    sensor_code=code,
                     row_index=row_idx,
                     col_index=col_idx,
                     qr_token=f"qr-rack-lab-01-{code.lower()}",

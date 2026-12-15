@@ -279,6 +279,7 @@ class AdminService:
                         "cells": [
                             {
                                 "cell_code": c.cell_code,
+                                "sensor_code": c.sensor_code,
                                 "row_index": c.row_index,
                                 "col_index": c.col_index,
                                 "baseline_mm": c.baseline_mm,

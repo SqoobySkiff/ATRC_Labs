@@ -4,6 +4,7 @@ import { AuthScreen } from "./components/AuthScreen";
 import { Layout, NavTab } from "./components/Layout";
 import { AppProvider, useApp } from "./context/AppContext";
 import { useRackWebSocket } from "./hooks/useRackWebSocket";
+import { SensorMotionMap } from "./components/RackLayoutEditor";
 import { AdminPage } from "./pages/AdminPage";
 import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { BookingsPage } from "./pages/BookingsPage";
@@ -31,6 +32,7 @@ function DashboardShell() {
   const [sensorHealth, setSensorHealth] = useState<CellSignalHealthOut[]>([]);
   const [openDiscrepanciesCount, setOpenDiscrepanciesCount] = useState<number>(0);
   const [highlightedCellCode, setHighlightedCellCode] = useState<string | null>(null);
+  const [motionBySensor, setMotionBySensor] = useState<SensorMotionMap>({});
 
   const selectedRack = racks.find((r) => r.id === selectedRackId) ?? scheme?.rack ?? null;
   const selectedRackCode = selectedRack?.code ?? null;
@@ -131,12 +133,24 @@ function DashboardShell() {
       );
 
       if (event.event === "CELL_DISTANCE_UPDATED" && event.cell_code) {
+        const nextDistMm = event.distance_mm ?? 0;
+        const nextHeightMm = event.estimated_object_height_mm ?? event.estimated_height_mm ?? 0;
+        const motionSensorKey = event.sensor_code ?? event.cell_code;
+        if (motionSensorKey && (event.physical_state === "OCCUPIED" || nextHeightMm >= 25)) {
+          setMotionBySensor((prev) => ({
+            ...prev,
+            [motionSensorKey]: {
+              distanceMm: nextDistMm,
+              heightMm: nextHeightMm,
+              atMs: Date.now(),
+            },
+          }));
+        }
+
         setScheme((prev) => {
           if (!prev) return prev;
           const factor = unitSystem === "imperial" ? 25.4 : 1;
           const unitLabel = unitSystem === "imperial" ? "in" : locale === "uk" ? "мм" : "mm";
-          const nextDistMm = event.distance_mm ?? 0;
-          const nextHeightMm = event.estimated_object_height_mm ?? event.estimated_height_mm ?? 0;
 
           return {
             ...prev,
@@ -170,6 +184,8 @@ function DashboardShell() {
             ),
           };
         });
+      } else if (event.event === "RACK_LAYOUT_UPDATED") {
+        void refreshAll();
       } else if (
         event.event === "TRANSITION_OCCURRED" ||
         event.event === "CELL_CALIBRATED" ||
@@ -230,6 +246,7 @@ function DashboardShell() {
           items={items}
           transitions={transitions}
           sensorHealth={sensorHealth}
+          motionBySensor={motionBySensor}
           wsEvents={events}
           onClearWsEvents={clearEvents}
           highlightedCellCode={highlightedCellCode}

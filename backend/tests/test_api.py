@@ -339,3 +339,118 @@ def test_device_config_sync_and_calibration_endpoint(client: TestClient) -> None
     assert len(logs) == 1
     assert logs[0]["source"] == "DEVICE_CLI"
     assert logs[0]["sample_sigma_mm"] == 1.15
+
+def test_rack_layout_swap_sensors_2d_coords_and_telemetry_routing(client: TestClient) -> None:
+    admin_token = _login(client, "admin@nure.ua", "AdminPass123!")
+    admin_hdr = {"Authorization": f"Bearer {admin_token}"}
+    member_token = _login(client, "vadym.karban@nure.ua", "StudentPass123!")
+    member_hdr = {"Authorization": f"Bearer {member_token}"}
+    dev_hdr = {"X-Device-Token": DEMO_RACK_DEVICE_TOKEN, "X-Rack-Code": "rack-lab-01"}
+
+    racks = client.get("/api/v1/racks", headers=admin_hdr).json()
+    rack_id = racks[0]["id"]
+    scheme = client.get(f"/api/v1/racks/{rack_id}/scheme", headers=admin_hdr).json()
+    cells = {c["cell_code"]: c for c in scheme["cells"]}
+
+    assert (
+        client.post(
+            "/api/v1/telemetry/calibration",
+            json={
+                "rack_id": "rack-lab-01",
+                "cell_code": "A2",
+                "baseline_mm": 245,
+                "threshold_delta_mm": 25,
+                "hysteresis_mm": 10,
+                "debounce_ms": 3000,
+                "sample_sigma_mm": 1.1,
+                "source": "DEVICE_CLI",
+            },
+            headers=dev_hdr,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/telemetry/calibration",
+            json={
+                "rack_id": "rack-lab-01",
+                "cell_code": "A3",
+                "baseline_mm": 226,
+                "threshold_delta_mm": 25,
+                "hysteresis_mm": 10,
+                "debounce_ms": 3000,
+                "sample_sigma_mm": 1.2,
+                "source": "DEVICE_CLI",
+            },
+            headers=dev_hdr,
+        ).status_code
+        == 200
+    )
+
+    layout_payload = {
+        "rows_count": 2,
+        "cols_count": 2,
+        "transfer_sensor_calibration": True,
+        "cells": [
+            {"cell_id": cells["A1"]["id"], "row_index": 1, "col_index": 1, "sensor_code": "A1"},
+            {"cell_id": cells["A2"]["id"], "row_index": 1, "col_index": 2, "sensor_code": "A3"},
+            {"cell_id": cells["A3"]["id"], "row_index": 2, "col_index": 1, "sensor_code": "A2"},
+            {"cell_id": cells["A4"]["id"], "row_index": 2, "col_index": 2, "sensor_code": "A4"},
+        ],
+    }
+
+    forbidden = client.put(f"/api/v1/racks/{rack_id}/layout", json=layout_payload, headers=member_hdr)
+    assert forbidden.status_code == 403
+
+    bad_dup = {
+        "rows_count": 2,
+        "cols_count": 2,
+        "transfer_sensor_calibration": True,
+        "cells": [
+            {"cell_id": cells["A1"]["id"], "row_index": 1, "col_index": 1, "sensor_code": "A1"},
+            {"cell_id": cells["A2"]["id"], "row_index": 1, "col_index": 1, "sensor_code": "A3"},
+            {"cell_id": cells["A3"]["id"], "row_index": 2, "col_index": 1, "sensor_code": "A2"},
+            {"cell_id": cells["A4"]["id"], "row_index": 2, "col_index": 2, "sensor_code": "A4"},
+        ],
+    }
+    assert client.put(f"/api/v1/racks/{rack_id}/layout", json=bad_dup, headers=admin_hdr).status_code == 422
+
+    ok_resp = client.put(f"/api/v1/racks/{rack_id}/layout", json=layout_payload, headers=admin_hdr)
+    assert ok_resp.status_code == 200, ok_resp.text
+    updated_scheme = ok_resp.json()
+    assert updated_scheme["rack"]["rows_count"] == 2
+    assert updated_scheme["rack"]["cols_count"] == 2
+    by_code = {c["cell_code"]: c for c in updated_scheme["cells"]}
+    assert by_code["A2"]["sensor_code"] == "A3"
+    assert by_code["A2"]["baseline"]["mm"] == 226
+    assert by_code["A3"]["sensor_code"] == "A2"
+    assert by_code["A3"]["baseline"]["mm"] == 245
+    assert by_code["A3"]["row_index"] == 2 and by_code["A3"]["col_index"] == 1
+
+    stream_resp = client.post(
+        "/api/v1/telemetry/stream",
+        json={
+            "rack_id": "rack-lab-01",
+            "cell_code": "A3",
+            "distance_mm": 150,
+            "is_present": True,
+            "signal_quality": 0.96,
+        },
+        headers=dev_hdr,
+    )
+    assert stream_resp.status_code == 201, stream_resp.text
+    assert stream_resp.json()["cell_code"] == "A2"
+    assert stream_resp.json()["physical_state"] == "OCCUPIED"
+
+    after_scheme = client.get(f"/api/v1/racks/{rack_id}/scheme", headers=admin_hdr).json()
+    after_by_code = {c["cell_code"]: c for c in after_scheme["cells"]}
+    assert after_by_code["A2"]["last_distance"]["mm"] == 150
+    assert after_by_code["A2"]["physical_state"] == "OCCUPIED"
+    assert after_by_code["A3"]["physical_state"] == "EMPTY"
+
+    cfg_resp = client.get("/api/v1/telemetry/config", headers=dev_hdr)
+    assert cfg_resp.status_code == 200
+    assert [c["cell_code"] for c in cfg_resp.json()["cells"]] == ["A1", "A2", "A3", "A4"]
+    cfg_by_sensor = {c["cell_code"]: c for c in cfg_resp.json()["cells"]}
+    assert cfg_by_sensor["A3"]["baseline_mm"] == 226
+    assert cfg_by_sensor["A2"]["baseline_mm"] == 245

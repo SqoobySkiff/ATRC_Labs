@@ -39,6 +39,10 @@ class CellRepository(BaseRepository[Cell]):
         stmt = select(Cell).where(Cell.rack_id == rack_id, Cell.cell_code == cell_code.strip())
         return self._session.scalar(stmt)
 
+    def get_by_rack_and_sensor_code(self, rack_id: UUID, sensor_code: str) -> Cell | None:
+        stmt = select(Cell).where(Cell.rack_id == rack_id, Cell.sensor_code == sensor_code.strip())
+        return self._session.scalar(stmt)
+
     def list_by_rack(self, rack_id: UUID) -> list[Cell]:
         stmt = (
             select(Cell)
