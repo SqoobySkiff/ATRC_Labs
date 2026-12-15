@@ -114,6 +114,32 @@ export interface RackLayoutUpdateRequest {
   cells: RackLayoutCellUpdate[];
 }
 
+export interface RemoteCalibrationCellOut {
+  cell_id: string;
+  cell_code: string;
+  sensor_code: string;
+  status: string;
+  prev_baseline_mm: number;
+  new_baseline_mm: number | null;
+  sample_sigma_mm: number | null;
+  error: string | null;
+  finished_at_utc: string | null;
+}
+
+export interface RemoteCalibrationJobOut {
+  job_id: string;
+  rack_id: string;
+  rack_code: string;
+  status: string;
+  total_cells: number;
+  completed_cells: number;
+  failed_cells: number;
+  progress_pct: number;
+  created_at_utc: string;
+  updated_at_utc: string;
+  cells: RemoteCalibrationCellOut[];
+}
+
 export interface CellQrLookupOut {
   cell: CellOut;
   active_booking_id: string | null;
@@ -370,10 +396,12 @@ export interface WsRackEvent {
     | "CELL_CALIBRATED"
     | "DISCREPANCY_DETECTED"
     | "RACK_LAYOUT_UPDATED"
+    | "CALIBRATION_JOB_UPDATED"
     | string;
   rack_code?: string;
   cell_code?: string;
   sensor_code?: string;
+  job?: RemoteCalibrationJobOut;
   distance_mm?: number;
   estimated_height_mm?: number;
   estimated_object_height_mm?: number;

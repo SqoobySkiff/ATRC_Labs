@@ -20,6 +20,7 @@ from app.schemas.telemetry import (
     TelemetryBatchResponse,
     TelemetryStreamRequest,
 )
+from app.services.calibration_job_manager import calibration_job_manager
 from app.services.discrepancy_service import DiscrepancyService
 from app.services.rack_service import resolve_fsm_and_color
 from app.services.ws_manager import ws_manager
@@ -157,6 +158,23 @@ class TelemetryService:
                 "calibrated_at": log_entry.calibrated_at.isoformat().replace("+00:00", "Z"),
             },
         )
+        updated_job = calibration_job_manager.record_cell_result(
+            rack_id=str(authenticated_rack.id),
+            sensor_code=cell.sensor_code,
+            prev_baseline_mm=prev_baseline,
+            new_baseline_mm=cell.baseline_mm,
+            sample_sigma_mm=payload.sample_sigma_mm,
+            success=True,
+        )
+        if updated_job is not None:
+            await ws_manager.broadcast(
+                [str(authenticated_rack.id), authenticated_rack.code],
+                {
+                    "event": "CALIBRATION_JOB_UPDATED",
+                    "rack_code": authenticated_rack.code,
+                    "job": updated_job,
+                },
+            )
         return DeviceCalibrationResponse(
             rack_code=authenticated_rack.code,
             cell_code=cell.cell_code,

@@ -22,6 +22,7 @@ import {
   RackOut,
   RackSchemeOut,
   RackWithTokenOut,
+  RemoteCalibrationJobOut,
   RetentionPurgeResponse,
   StateTransitionOut,
   SystemExportOut,
@@ -166,6 +167,20 @@ export const api = {
       apiRequest<RackSchemeOut>(`/racks/${rackId}/layout`, { method: "PUT", body: payload }),
     regenerateToken: (rackId: string) =>
       apiRequest<RackWithTokenOut>(`/racks/${rackId}/regenerate-device-token`, { method: "POST" }),
+    startRemoteCalibration: (
+      rackId: string,
+      payload?: { only_empty?: boolean; cell_ids?: string[] }
+    ) =>
+      apiRequest<RemoteCalibrationJobOut>(`/racks/${rackId}/calibrate-remote`, {
+        method: "POST",
+        body: payload ?? { only_empty: true },
+      }),
+    getRemoteCalibration: (rackId: string) =>
+      apiRequest<RemoteCalibrationJobOut | null>(`/racks/${rackId}/calibrate-remote`),
+    cancelRemoteCalibration: (rackId: string) =>
+      apiRequest<RemoteCalibrationJobOut | null>(`/racks/${rackId}/calibrate-remote`, {
+        method: "DELETE",
+      }),
   },
 
   cells: {

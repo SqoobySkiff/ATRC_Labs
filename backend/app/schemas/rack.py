@@ -132,6 +132,37 @@ class RackLayoutUpdateRequest(BaseModel):
     transfer_sensor_calibration: bool = True
     cells: list[RackLayoutCellUpdate]
 
+class RemoteCalibrationRequest(BaseModel):
+
+    only_empty: bool = True
+    cell_ids: list[UUID] | None = None
+
+class RemoteCalibrationCellOut(BaseModel):
+
+    cell_id: str
+    cell_code: str
+    sensor_code: str
+    status: str
+    prev_baseline_mm: int
+    new_baseline_mm: int | None = None
+    sample_sigma_mm: float | None = None
+    error: str | None = None
+    finished_at_utc: str | None = None
+
+class RemoteCalibrationJobOut(BaseModel):
+
+    job_id: str
+    rack_id: str
+    rack_code: str
+    status: str
+    total_cells: int
+    completed_cells: int
+    failed_cells: int
+    progress_pct: int
+    created_at_utc: str
+    updated_at_utc: str
+    cells: list[RemoteCalibrationCellOut]
+
 class ItemCreateRequest(BaseModel):
 
     sku: str = Field(min_length=2, max_length=64)

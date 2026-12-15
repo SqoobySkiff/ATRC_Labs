@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
   Cpu,
+  Gauge,
   KeyRound,
   Plus,
   Printer,
@@ -15,6 +16,7 @@ import { api } from "../api/client";
 import { CellInspectorModal } from "../components/CellInspectorModal";
 import { QrPrintModal } from "../components/QrPrintModal";
 import { RackLayoutEditor, SensorMotionMap } from "../components/RackLayoutEditor";
+import { RemoteCalibrationModal } from "../components/RemoteCalibrationModal";
 import { ShelfBayCard } from "../components/ShelfBayCard";
 import { useApp } from "../context/AppContext";
 import { LiveEventEntry } from "../hooks/useRackWebSocket";
@@ -24,6 +26,7 @@ import {
   ItemOut,
   RackOut,
   RackSchemeOut,
+  RemoteCalibrationJobOut,
   StateTransitionOut,
 } from "../types/api";
 
@@ -36,6 +39,8 @@ interface LiveRackPageProps {
   transitions: StateTransitionOut[];
   sensorHealth: CellSignalHealthOut[];
   motionBySensor: SensorMotionMap;
+  calibrationJob: RemoteCalibrationJobOut | null;
+  onCalibrationJobChange: (job: RemoteCalibrationJobOut | null) => void;
   wsEvents: LiveEventEntry[];
   onClearWsEvents: () => void;
   highlightedCellCode: string | null;
@@ -51,6 +56,8 @@ export function LiveRackPage({
   transitions,
   sensorHealth,
   motionBySensor,
+  calibrationJob,
+  onCalibrationJobChange,
   wsEvents,
   onClearWsEvents,
   highlightedCellCode,
@@ -60,6 +67,7 @@ export function LiveRackPage({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [inspectCell, setInspectCell] = useState<CellOut | null>(null);
   const [editMode, setEditMode] = useState(false);
+  const [remoteCalibOpen, setRemoteCalibOpen] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -83,6 +91,8 @@ export function LiveRackPage({
   const [defaultBaseline, setDefaultBaseline] = useState(300);
 
   const isManagerOrAdmin = user?.role === "ADMIN" || user?.role === "LAB_MANAGER";
+  const canCalibrate =
+    user?.role === "ADMIN" || user?.role === "LAB_MANAGER" || user?.role === "TECHNICIAN";
   const isAdmin = user?.role === "ADMIN";
   const cells = scheme?.cells ?? [];
   const activeRack = scheme?.rack ?? racks.find((r) => r.id === selectedRackId) ?? null;
@@ -199,6 +209,17 @@ export function LiveRackPage({
             <Printer className="w-3.5 h-3.5 text-sky-500" />
             {t("printQrBtn")}
           </button>
+
+          {canCalibrate && activeRack && (
+            <button
+              type="button"
+              onClick={() => setRemoteCalibOpen(true)}
+              className="px-3 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 text-xs font-semibold flex items-center gap-1.5 transition"
+            >
+              <Gauge className="w-3.5 h-3.5" />
+              {t("calibrateEmptyBtn")}
+            </button>
+          )}
 
           {isManagerOrAdmin && activeRack && (
             <button
@@ -506,6 +527,17 @@ export function LiveRackPage({
       {qrPrintOpen && (
         <QrPrintModal rack={activeRack} cells={cells} onClose={() => setQrPrintOpen(false)} />
       )}
+
+      <RemoteCalibrationModal
+        open={remoteCalibOpen}
+        rack={activeRack}
+        cells={cells}
+        espOnline={espOnline}
+        externalJob={calibrationJob}
+        onJobChange={onCalibrationJobChange}
+        onRefreshRack={onRefresh}
+        onClose={() => setRemoteCalibOpen(false)}
+      />
 
       {newRackOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">

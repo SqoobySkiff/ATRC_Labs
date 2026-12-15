@@ -10,8 +10,9 @@ from app.api.v1.mappers import (
     to_item_out,
     to_rack_out,
 )
+from app.core.exceptions import ValidationRuleError
 from app.db.session import get_db_session
-from app.models.enums import UserRole
+from app.models.enums import CellPhysicalState, UserRole
 from app.models.user import User
 from app.schemas.common import RequestContext
 from app.schemas.rack import (
@@ -29,7 +30,10 @@ from app.schemas.rack import (
     RackSchemeOut,
     RackUpdateRequest,
     RackWithTokenOut,
+    RemoteCalibrationJobOut,
+    RemoteCalibrationRequest,
 )
+from app.services.calibration_job_manager import calibration_job_manager
 from app.services.cell_service import CellService, ItemService
 from app.services.rack_service import RackService
 from app.services.ws_manager import ws_manager
@@ -136,6 +140,74 @@ def regenerate_device_token(
     rack, raw_token = RackService(session).regenerate_device_token(rack_id, admin_user.id)
     base_out = to_rack_out(rack, ctx)
     return RackWithTokenOut(**base_out.model_dump(), device_token=raw_token)
+
+@racks_router.post(
+    "/{rack_id}/calibrate-remote",
+    response_model=RemoteCalibrationJobOut,
+    summary="Запуск віддаленого 25-точкового калібрування на ESP32",
+)
+async def start_remote_calibration(
+    rack_id: UUID,
+    payload: RemoteCalibrationRequest | None = None,
+    _admin: User = Depends(
+        require_roles(UserRole.ADMIN.value, UserRole.LAB_MANAGER.value, UserRole.TECHNICIAN.value)
+    ),
+    session: Session = Depends(get_db_session),
+) -> RemoteCalibrationJobOut:
+    req = payload or RemoteCalibrationRequest()
+    rack = RackService(session).get_rack_scheme(rack_id)
+    if req.cell_ids:
+        requested = set(req.cell_ids)
+        target_cells = [c for c in rack.cells if c.id in requested]
+    elif req.only_empty:
+        target_cells = [c for c in rack.cells if c.physical_state == CellPhysicalState.EMPTY.value]
+    else:
+        target_cells = list(rack.cells)
+
+    if not target_cells:
+        raise ValidationRuleError(detail="No eligible empty cells selected for calibration")
+
+    job = calibration_job_manager.start_job(str(rack.id), rack.code, target_cells)
+    await ws_manager.broadcast(
+        [str(rack.id), rack.code],
+        {"event": "CALIBRATION_JOB_UPDATED", "rack_code": rack.code, "job": job},
+    )
+    return RemoteCalibrationJobOut(**job)
+
+@racks_router.get(
+    "/{rack_id}/calibrate-remote",
+    response_model=RemoteCalibrationJobOut | None,
+    summary="Статус поточного віддаленого калібрування ESP32",
+)
+def get_remote_calibration_status(
+    rack_id: UUID,
+    _user: User = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+) -> RemoteCalibrationJobOut | None:
+    rack = RackService(session).get_rack(rack_id)
+    job = calibration_job_manager.get_job(str(rack.id))
+    return RemoteCalibrationJobOut(**job) if job is not None else None
+
+@racks_router.delete(
+    "/{rack_id}/calibrate-remote",
+    response_model=RemoteCalibrationJobOut | None,
+    summary="Скасування віддаленого калібрування ESP32",
+)
+async def cancel_remote_calibration(
+    rack_id: UUID,
+    _admin: User = Depends(
+        require_roles(UserRole.ADMIN.value, UserRole.LAB_MANAGER.value, UserRole.TECHNICIAN.value)
+    ),
+    session: Session = Depends(get_db_session),
+) -> RemoteCalibrationJobOut | None:
+    rack = RackService(session).get_rack(rack_id)
+    job = calibration_job_manager.cancel_job(str(rack.id))
+    if job is not None:
+        await ws_manager.broadcast(
+            [str(rack.id), rack.code],
+            {"event": "CALIBRATION_JOB_UPDATED", "rack_code": rack.code, "job": job},
+        )
+    return RemoteCalibrationJobOut(**job) if job is not None else None
 
 @cells_router.get(
     "/by-qr/{qr_token}",

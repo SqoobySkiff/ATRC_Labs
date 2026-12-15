@@ -155,7 +155,7 @@ class DeviceCalibrationRequest(BaseModel):
     hysteresis_mm: int = Field(default=DEFAULT_HYSTERESIS_MM, ge=2, le=50)
     debounce_ms: int = Field(default=DEFAULT_DEBOUNCE_MS, ge=500, le=MAX_DEBOUNCE_MS)
     sample_sigma_mm: float | None = Field(default=None, ge=0.0, le=50.0)
-    source: str = Field(default="DEVICE_CLI", pattern="^(DEVICE_BLE|DEVICE_CLI|ANDROID_BLE)$")
+    source: str = Field(default="DEVICE_CLI", pattern="^(DEVICE_BLE|DEVICE_CLI|ANDROID_BLE|WEB_REMOTE)$")
     firmware_version: str | None = Field(default=None, min_length=1, max_length=32)
     ble_mac_address: str | None = Field(default=None, min_length=11, max_length=32)
 
@@ -171,3 +171,18 @@ class DeviceCalibrationResponse(BaseModel):
     sample_sigma_mm: float | None
     source: str
     calibrated_at: str
+
+class DeviceCommandResponse(BaseModel):
+
+    has_command: bool
+    job_id: str | None = None
+    action: str | None = None
+    cells: list[str] = Field(default_factory=list)
+    samples: int = 25
+
+class DeviceCommandReportRequest(BaseModel):
+
+    job_id: str = Field(min_length=2, max_length=64)
+    cell_code: str = Field(min_length=1, max_length=16)
+    status: str = Field(pattern="^(CALIBRATING|FAILED)$")
+    reason: str | None = Field(default=None, max_length=128)

@@ -33,6 +33,13 @@ class NetClient {
       uint16_t epochMs
   );
   size_t flushBatch(const DeviceConfig& cfg, OfflineRingBuffer& ringBuffer);
+  bool pollRemoteCommand(const DeviceConfig& cfg, RemoteCommand& outCmd);
+  bool reportCommandFailure(
+      const DeviceConfig& cfg,
+      const char* jobId,
+      const char* cellCode,
+      const char* reason
+  );
   void getMacAddress(char* outBuf, size_t outSize) const;
 
  private:

@@ -13,10 +13,13 @@ from app.models.enums import AuditActionType, UserRole
 from app.models.rack import Rack
 from app.models.user import User
 from app.repositories.journal_repository import JournalRepository, SettingsRepository
+from app.repositories.rack_repository import CellRepository, RackRepository
 from app.schemas.common import RequestContext, build_length_out
 from app.schemas.telemetry import (
     DeviceCalibrationRequest,
     DeviceCalibrationResponse,
+    DeviceCommandReportRequest,
+    DeviceCommandResponse,
     DeviceConfigResponse,
     StateTransitionOut,
     SystemSettingOut,
@@ -26,6 +29,7 @@ from app.schemas.telemetry import (
     TelemetryStreamRequest,
     TelemetryStreamResponse,
 )
+from app.services.calibration_job_manager import calibration_job_manager
 from app.services.telemetry_service import TelemetryService
 from app.services.ws_manager import ws_manager
 
@@ -106,6 +110,60 @@ async def ingest_batch_telemetry(
     session: Session = Depends(get_db_session),
 ) -> TelemetryBatchResponse:
     return await TelemetryService(session).ingest_batch(authenticated_rack=rack, payload=payload)
+
+@telemetry_router.get(
+    "/commands",
+    response_model=DeviceCommandResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Опитування черги віддалених команд ESP32 (зокрема 25-точкового калібрування)",
+)
+async def poll_device_commands(
+    firmware_version: str | None = Query(default=None, min_length=1, max_length=32),
+    rack: Rack = Depends(verify_device_token),
+    session: Session = Depends(get_db_session),
+) -> DeviceCommandResponse:
+    rack.last_seen_at = datetime.now(timezone.utc)
+    if firmware_version:
+        rack.firmware_version = firmware_version.strip()
+    RackRepository(session).commit_changes(rack)
+
+    cmd, updated_job = calibration_job_manager.poll_pending_command(str(rack.id))
+    if updated_job is not None:
+        await ws_manager.broadcast(
+            [str(rack.id), rack.code],
+            {"event": "CALIBRATION_JOB_UPDATED", "rack_code": rack.code, "job": updated_job},
+        )
+    return DeviceCommandResponse(**cmd)
+
+@telemetry_router.post(
+    "/commands/report",
+    status_code=status.HTTP_200_OK,
+    summary="Звіт ESP32 про помилку або стан виконання віддаленої команди",
+)
+async def report_device_command_status(
+    payload: DeviceCommandReportRequest,
+    rack: Rack = Depends(verify_device_token),
+    session: Session = Depends(get_db_session),
+) -> dict:
+    cell = CellRepository(session).get_by_rack_and_sensor_code(rack.id, payload.cell_code)
+    prev_base = cell.baseline_mm if cell is not None else 300
+    updated_job = None
+    if payload.status == "FAILED":
+        updated_job = calibration_job_manager.record_cell_result(
+            rack_id=str(rack.id),
+            sensor_code=payload.cell_code,
+            prev_baseline_mm=prev_base,
+            new_baseline_mm=None,
+            sample_sigma_mm=None,
+            success=False,
+            error=payload.reason or "CALIBRATION_FAILED",
+        )
+    if updated_job is not None:
+        await ws_manager.broadcast(
+            [str(rack.id), rack.code],
+            {"event": "CALIBRATION_JOB_UPDATED", "rack_code": rack.code, "job": updated_job},
+        )
+    return {"status": "ok", "job": updated_job}
 
 @journals_router.get(
     "/transitions",

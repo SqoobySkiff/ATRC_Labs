@@ -443,3 +443,89 @@ size_t NetClient::flushBatch(const DeviceConfig& cfg, OfflineRingBuffer& ringBuf
   }
   return 0;
 }
+
+bool NetClient::pollRemoteCommand(const DeviceConfig& cfg, RemoteCommand& outCmd) {
+  outCmd = RemoteCommand{};
+  if (!isOnline()) {
+    return false;
+  }
+
+  HTTPClient http;
+  String url = String(cfg.serverUrl) + "/api/v1/telemetry/commands?firmware_version=" +
+               SMARTRACK_FIRMWARE_VERSION;
+  http.setConnectTimeout(HTTP_CONNECT_TIMEOUT_MS);
+  http.setTimeout(HTTP_READ_TIMEOUT_MS);
+  if (!http.begin(url)) {
+    return false;
+  }
+  http.addHeader("X-Device-Token", cfg.deviceToken);
+  http.addHeader("X-Rack-Code", cfg.rackCode);
+
+  int code = http.GET();
+  if (code != 200) {
+    http.end();
+    return false;
+  }
+  String body = http.getString();
+  http.end();
+
+  SMARTRACK_JSON_DOC(doc, 1024);
+  if (deserializeJson(doc, body) != DeserializationError::Ok) {
+    return false;
+  }
+  bool hasCmd = doc["has_command"] | false;
+  if (!hasCmd) {
+    return true;
+  }
+  outCmd.hasCommand = true;
+  strlcpy(outCmd.jobId, doc["job_id"] | "", sizeof(outCmd.jobId));
+  strlcpy(outCmd.action, doc["action"] | "", sizeof(outCmd.action));
+  JsonArray arr = doc["cells"].as<JsonArray>();
+  uint8_t idx = 0;
+  for (JsonVariant v : arr) {
+    if (idx >= SMARTRACK_CELL_COUNT) {
+      break;
+    }
+    const char* c = v.as<const char*>();
+    if (c != nullptr) {
+      strlcpy(outCmd.cells[idx], c, sizeof(outCmd.cells[idx]));
+      idx++;
+    }
+  }
+  outCmd.cellCount = idx;
+  return true;
+}
+
+bool NetClient::reportCommandFailure(
+    const DeviceConfig& cfg,
+    const char* jobId,
+    const char* cellCode,
+    const char* reason
+) {
+  if (!isOnline()) {
+    return false;
+  }
+  SMARTRACK_JSON_DOC(doc, 256);
+  doc["job_id"] = jobId != nullptr ? jobId : "";
+  doc["cell_code"] = cellCode != nullptr ? cellCode : "";
+  doc["status"] = "FAILED";
+  doc["reason"] = reason != nullptr ? reason : "CALIBRATION_FAILED";
+
+  String payload;
+  serializeJson(doc, payload);
+
+  HTTPClient http;
+  String url = String(cfg.serverUrl) + "/api/v1/telemetry/commands/report";
+  http.setConnectTimeout(HTTP_CONNECT_TIMEOUT_MS);
+  http.setTimeout(HTTP_READ_TIMEOUT_MS);
+  if (!http.begin(url)) {
+    return false;
+  }
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-Device-Token", cfg.deviceToken);
+  http.addHeader("X-Rack-Code", cfg.rackCode);
+
+  int code = http.POST(payload);
+  http.end();
+  return code == 200;
+}

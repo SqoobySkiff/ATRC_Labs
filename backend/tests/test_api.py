@@ -454,3 +454,93 @@ def test_rack_layout_swap_sensors_2d_coords_and_telemetry_routing(client: TestCl
     cfg_by_sensor = {c["cell_code"]: c for c in cfg_resp.json()["cells"]}
     assert cfg_by_sensor["A3"]["baseline_mm"] == 226
     assert cfg_by_sensor["A2"]["baseline_mm"] == 245
+
+def test_remote_calibration_job_lifecycle(client: TestClient) -> None:
+    admin_token = _login(client, "admin@nure.ua", "AdminPass123!")
+    admin_hdr = {"Authorization": f"Bearer {admin_token}"}
+    member_token = _login(client, "vadym.karban@nure.ua", "StudentPass123!")
+    member_hdr = {"Authorization": f"Bearer {member_token}"}
+    dev_hdr = {"X-Device-Token": DEMO_RACK_DEVICE_TOKEN, "X-Rack-Code": "rack-lab-01"}
+
+    racks = client.get("/api/v1/racks", headers=admin_hdr).json()
+    rack_id = racks[0]["id"]
+
+    assert (
+        client.post(
+            f"/api/v1/racks/{rack_id}/calibrate-remote",
+            json={"only_empty": True},
+            headers=member_hdr,
+        ).status_code
+        == 403
+    )
+
+    assert (
+        client.post(
+            "/api/v1/telemetry/stream",
+            json={
+                "rack_id": "rack-lab-01",
+                "cell_code": "A4",
+                "distance_mm": 120,
+                "is_present": True,
+                "signal_quality": 0.95,
+            },
+            headers=dev_hdr,
+        ).status_code
+        == 201
+    )
+
+    start_resp = client.post(
+        f"/api/v1/racks/{rack_id}/calibrate-remote",
+        json={"only_empty": True},
+        headers=admin_hdr,
+    )
+    assert start_resp.status_code == 200, start_resp.text
+    job = start_resp.json()
+    assert job["status"] == "QUEUED"
+    assert job["total_cells"] == 3
+    assert [c["cell_code"] for c in job["cells"]] == ["A1", "A2", "A3"]
+
+    poll1 = client.get("/api/v1/telemetry/commands", params={"firmware_version": "1.4.0"}, headers=dev_hdr)
+    assert poll1.status_code == 200
+    cmd1 = poll1.json()
+    assert cmd1["has_command"] is True
+    assert cmd1["action"] == "CALIBRATE_ZERO"
+    assert cmd1["cells"] == ["A1", "A2", "A3"]
+
+    poll2 = client.get("/api/v1/telemetry/commands", headers=dev_hdr)
+    assert poll2.status_code == 200
+    assert poll2.json()["has_command"] is False
+
+    for idx, code in enumerate(["A1", "A2"], start=1):
+        cal = client.post(
+            "/api/v1/telemetry/calibration",
+            json={
+                "rack_id": "rack-lab-01",
+                "cell_code": code,
+                "baseline_mm": 220 + idx,
+                "threshold_delta_mm": 25,
+                "hysteresis_mm": 10,
+                "debounce_ms": 3000,
+                "sample_sigma_mm": 0.85,
+                "source": "WEB_REMOTE",
+            },
+            headers=dev_hdr,
+        )
+        assert cal.status_code == 200
+
+    mid = client.get(f"/api/v1/racks/{rack_id}/calibrate-remote", headers=admin_hdr).json()
+    assert mid["status"] == "RUNNING"
+    assert mid["completed_cells"] == 2
+    assert mid["progress_pct"] == 67
+
+    rep = client.post(
+        "/api/v1/telemetry/commands/report",
+        json={"job_id": cmd1["job_id"], "cell_code": "A3", "status": "FAILED", "reason": "UNSTABLE_SIGNAL"},
+        headers=dev_hdr,
+    )
+    assert rep.status_code == 200
+    final_job = rep.json()["job"]
+    assert final_job["status"] == "PARTIAL_FAILED"
+    assert final_job["completed_cells"] == 2
+    assert final_job["failed_cells"] == 1
+    assert final_job["progress_pct"] == 100

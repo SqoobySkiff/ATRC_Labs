@@ -101,6 +101,11 @@ export const TRANSLATIONS: Record<Locale, Record<string, string>> = {
     layoutColsLabel: "Стовпці",
     layoutEmptySlot: "Порожній слот",
     layoutSavedMsg: "Схему та прив'язку датчиків збережено назавжди",
+    calibrateEmptyBtn: "Калібрувати порожні",
+    remoteCalibTitle: "25-точкове калібрування на ESP32",
+    remoteCalibStartBtn: "Запустити 25-точкове калібрування на ESP32",
+    remoteCalibQuickFallbackBtn: "Застосувати поточні живі виміри як нуль",
+    remoteCalibCancelBtn: "Зупинити",
   },
   en: {
     brandSubtitle: "IoT Cell Accounting",
@@ -202,6 +207,11 @@ export const TRANSLATIONS: Record<Locale, Record<string, string>> = {
     layoutColsLabel: "Cols",
     layoutEmptySlot: "Empty Slot",
     layoutSavedMsg: "Rack layout and sensor mapping persisted",
+    calibrateEmptyBtn: "Calibrate Empty",
+    remoteCalibTitle: "ESP32 25-Sample Zero Calibration",
+    remoteCalibStartBtn: "Start 25-Sample Calibration on ESP32",
+    remoteCalibQuickFallbackBtn: "Apply Current Live Readings as Zero",
+    remoteCalibCancelBtn: "Cancel Job",
   },
 };
 

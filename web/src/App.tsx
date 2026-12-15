@@ -17,6 +17,7 @@ import {
   ItemOut,
   RackOut,
   RackSchemeOut,
+  RemoteCalibrationJobOut,
   StateTransitionOut,
   WsRackEvent,
 } from "./types/api";
@@ -33,6 +34,7 @@ function DashboardShell() {
   const [openDiscrepanciesCount, setOpenDiscrepanciesCount] = useState<number>(0);
   const [highlightedCellCode, setHighlightedCellCode] = useState<string | null>(null);
   const [motionBySensor, setMotionBySensor] = useState<SensorMotionMap>({});
+  const [calibrationJob, setCalibrationJob] = useState<RemoteCalibrationJobOut | null>(null);
 
   const selectedRack = racks.find((r) => r.id === selectedRackId) ?? scheme?.rack ?? null;
   const selectedRackCode = selectedRack?.code ?? null;
@@ -184,6 +186,8 @@ function DashboardShell() {
             ),
           };
         });
+      } else if (event.event === "CALIBRATION_JOB_UPDATED" && event.job) {
+        setCalibrationJob(event.job);
       } else if (event.event === "RACK_LAYOUT_UPDATED") {
         void refreshAll();
       } else if (
@@ -247,6 +251,8 @@ function DashboardShell() {
           transitions={transitions}
           sensorHealth={sensorHealth}
           motionBySensor={motionBySensor}
+          calibrationJob={calibrationJob}
+          onCalibrationJobChange={setCalibrationJob}
           wsEvents={events}
           onClearWsEvents={clearEvents}
           highlightedCellCode={highlightedCellCode}

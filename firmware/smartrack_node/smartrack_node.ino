@@ -23,6 +23,7 @@ bool gLivePrintEnabled = true;
 uint32_t gLastSampleMs = 0;
 uint32_t gLastPrintMs = 0;
 uint32_t gLastFlushMs = 0;
+uint32_t gLastCmdPollMs = 0;
 uint32_t gLastHeartbeatMs[SMARTRACK_CELL_COUNT] = {0};
 uint16_t gLastSentDistanceMm[SMARTRACK_CELL_COUNT] = {0};
 bool gPrevSensorError[SMARTRACK_CELL_COUNT] = {false};
@@ -338,6 +339,28 @@ void loop() {
       Serial.printf("Batch synced %u records (remaining=%lu)\n",
                     static_cast<unsigned>(sent),
                     static_cast<unsigned long>(gRingBuffer.count()));
+    }
+  }
+
+  if (gNetClient.isOnline() && (nowMs - gLastCmdPollMs) >= 2000UL) {
+    gLastCmdPollMs = nowMs;
+    RemoteCommand remoteCmd{};
+    if (gNetClient.pollRemoteCommand(gConfig, remoteCmd) && remoteCmd.hasCommand &&
+        strcmp(remoteCmd.action, "CALIBRATE_ZERO") == 0) {
+      for (uint8_t i = 0; i < remoteCmd.cellCount; i++) {
+        int8_t idx = gConfigStore.findCellIndex(gConfig, remoteCmd.cells[i]);
+        if (idx >= 0) {
+          bool ok = runZeroCalibration(static_cast<uint8_t>(idx), "WEB_REMOTE", Serial);
+          if (!ok) {
+            gNetClient.reportCommandFailure(
+                gConfig,
+                remoteCmd.jobId,
+                remoteCmd.cells[i],
+                "CALIBRATION_FAILED"
+            );
+          }
+        }
+      }
     }
   }
 }

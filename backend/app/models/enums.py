@@ -75,6 +75,7 @@ class CalibrationSource(str, Enum):
     WEB_ADMIN = "WEB_ADMIN"
     DEVICE_BLE = "DEVICE_BLE"
     DEVICE_CLI = "DEVICE_CLI"
+    WEB_REMOTE = "WEB_REMOTE"
 
 class CertificateType(str, Enum):
 
