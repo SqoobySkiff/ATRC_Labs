@@ -16,61 +16,60 @@
 
 ```text
 .
-├── docker-compose.yml       # Оркестрація інфраструктури (PostgreSQL 16; розширюється на повний стек)
+├── docker-compose.yml       # Повне розгортання: PostgreSQL 16 + FastAPI Backend із healthcheck та volumes
 ├── backend/                 # Серверна частина: Python 3.11, FastAPI, SQLAlchemy 2.0, Alembic, pytest
-│   ├── alembic/             # Міграції схеми PostgreSQL 16 (13 таблиць у 3НФ)
+│   ├── Dockerfile           # Образ серверної частини (автоміграції Alembic + seed + Uvicorn :8000)
+│   ├── alembic/             # Міграції схеми PostgreSQL 16 (14 таблиць у 3НФ)
 │   ├── app/                 # Шари API, core (i18n/auth/exceptions), db, models, repositories, schemas, services
-│   ├── scripts/             # Допоміжні утиліти (експорт OpenAPI, симулятор контролера ESP32)
-│   └── tests/               # Модульні та інтеграційні тести (pytest на PostgreSQL)
-├── firmware/                # [ЛР4] Прошивка IoT-контролера ESP32-WROOM-32 (C++ / PlatformIO / VL53L0X / BLE / LittleFS)
-├── web/                     # [2-й семестр] Вебклієнт (React 18 + TypeScript + Vite + Tailwind CSS)
-├── mobile/                  # [2-й семестр] Мобільний клієнт Android (Kotlin + Jetpack Compose + CameraX QR + BLE)
+│   ├── scripts/             # Допоміжні утиліти (smoke_test.py, export_openapi.py, simulate_rack.py)
+│   └── tests/               # Модульні та інтеграційні тести (20 тестів pytest на PostgreSQL)
+├── firmware/                # IoT-клієнт ESP32-WROOM-32 + PCA9548A + 4x VL53L0X (1x4: A1–A4)
+│   └── smartrack_node/      # Модульний Arduino-скетч (4-етапний DSP, LittleFS CRC32, BLE GATT, Serial CLI, NVS)
+├── web/                     # Вебклієнт (запланований наступний етап)
+├── mobile/                  # Мобільний клієнт Android (запланований наступний етап)
 ├── infra/                   # Конфігурації інфраструктури та ініціалізація сервісів
 │   └── postgres/            # SQL-скрипти ініціалізації баз даних (smartrack, smartrack_test)
 └── docs/                    # Централізована документація проєкту
-    ├── api/                 # Специфікація REST API у форматі OpenAPI 3.1 (openapi.json)
+    ├── api/                 # Специфікація REST API у форматі OpenAPI 3.1 (51 шлях в openapi.json)
     ├── diagrams/            # Архітектурні діаграми (PlantUML) та ER/БД-схеми (Draw.io)
     └── reports/             # Текстові версії звітів і Vision & Scope (UTF-8)
 ```
 
-## Швидкий старт (Backend + PostgreSQL 16)
+## Швидке розгортання однією командою (Docker Compose)
 
-1. **Запустити базу даних PostgreSQL 16 (Docker):**
+1. **Зібрати та запустити повний стек (`smartrack-postgres` + `smartrack-backend`):**
    ```bash
-   docker compose up -d
+   docker compose up -d --build
+   docker compose ps
+   ```
+   Сервер автоматично застосовує міграції Alembic (`alembic upgrade head`), ініціалізує чисту конфігурацію стелажа **1×4 (`A1–A4`)** без дублювання вже відкаліброваних значень та відкриває API на порту `8000` (Swagger UI: `http://127.0.0.1:8000/docs`).
+
+2. **Перевірити розгортання димовим тестом:**
+   ```bash
+   python backend/scripts/smoke_test.py --base-url http://127.0.0.1:8000
    ```
 
-2. **Підготувати віртуальне середовище Python і залежності:**
-   ```bash
-   cd backend
-   python -m venv .venv
-   # Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
+## Локальний запуск для розробки та тестування (`backend/`)
 
-3. **Застосувати міграції та наповнити БД початковими даними:**
-   ```bash
-   alembic upgrade head
-   python -m app.db.seed
-   ```
+```bash
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head
+python -m app.db.seed
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+pytest -v
+```
 
-4. **Запустити сервер розробки та відкрити Swagger UI:**
-   ```bash
-   uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-   ```
-   Інтерактивна документація: `http://127.0.0.1:8000/docs`
+## Прошивка та підключення IoT-стенду ESP32 (`firmware/`)
 
-5. **Запустити тести, симулятор ESP32 та експорт OpenAPI:**
-   ```bash
-   pytest -v
-   python scripts/simulate_rack.py
-   python scripts/export_openapi.py
-   ```
+Детальні інструкції щодо підключення `ESP32-WROOM-32 + PCA9548A + 4×VL53L0X`, налаштування Arduino IDE (`No OTA 2MB APP / 2MB SPIFFS`), команд `Serial CLI` (`115200 baud`) і характеристик `BLE GATT` наведено у `firmware/README.md`.
 
-## Дорожня карта розробки
+## Етапи виконання проєкту
 
-- **Етап 1 (Vision & Scope):** сформовано вимоги, архітектуру 5 рівнів та модель станів (`docs/reports/arkpz-pzpi-24-2-karban-vadym-task1.txt`).
-- **Етап 2 (БД, ORM та REST/WebSocket API):** реалізовано 13 базових таблиць PostgreSQL 16, репозиторії SQLAlchemy 2.0, базовий REST/WebSocket API, i18n (`uk`/`en`, `мм`/`in`, UTC+локальний час), GDPR та симулятор (`backend/`, `docs/diagrams/`).
-- **Етап 3 (Бізнес-логіка та адміністрування — реалізовано):** розширено `backend/` до 49 шляхів REST API та 14 таблиць (міграція `b7e3c91a2d44` для `certificates`) — рушій правил `DISC_01`–`DISC_07` із one-click діями, AI-діагностика (Gemini + fallback), математична аналітика (`OR`, `IBR`, `SVU`, $\sigma$, CSV-експорт), адміністрування користувачів, retention purge, SHA-256 бекапи/експорт/імпорт та X.509-сертифікати (`19` тестів `pytest`, `docs/reports/arkpz-pzpi-24-2-karban-vadym-task3.txt`).
-- **Етап 4 (IoT-клієнт):** реалізація прошивки ESP32 з датчиками відстані, офлайн-буфером LittleFS та BLE-калібруванням у `firmware/`.
-- **Етап 5 (Клієнтські застосунки):** вебпанель у `web/` та мобільний Android-застосунок у `mobile/`.
+- **ЛР №1 (Vision & Scope):** сформовано вимоги, 5-рівневу архітектуру, правила `DISC_01`–`DISC_07` та модель станів (`docs/reports/arkpz-pzpi-24-2-karban-vadym-task1.txt`).
+- **ЛР №2 (БД, ORM та REST/WebSocket API):** реалізовано базову схему PostgreSQL 16, репозиторії SQLAlchemy 2.0, REST/WebSocket API, i18n (`uk`/`en`, `мм`/`in`, UTC+локальний час), GDPR та Draw.io діаграми (`docs/reports/arkpz-pzpi-24-2-karban-vadym-task2.txt`).
+- **ЛР №3 (Бізнес-логіка та адміністрування):** реалізовано рушій `DISC_01`–`DISC_07` із one-click діями, 3-рівневу AI-діагностику (Google Gemini + fallback), математичну аналітику (`OR`, `IBR`, `SVU`, $\sigma$, CSV з UTF-8 BOM), адміністрування користувачів, retention purge, SHA-256 бекапи/імпорт та X.509-сертифікати (`docs/reports/arkpz-pzpi-24-2-karban-vadym-task3.txt`).
+- **ЛР №4 (IoT-клієнт ESP32):** реалізовано модульну прошивку `v1.3.0` (4-етапний DSP, 25-точкове $\sigma$-калібрування, LittleFS CRC32 буфер, NVS, BLE GATT з 6-значним PIN, Serial CLI), адаптацію бекенду під реальний стелаж `1×4` (`GET /telemetry/config`, `POST /telemetry/calibration`) та наскрізну перевірку на реальному обладнанні (`docs/reports/arkpz-pzpi-24-2-karban-vadym-task4.txt`).
+- **ЛР №5 (Розгортання та демонстрація):** контейнеризовано серверну частину (`backend/Dockerfile`, `docker-compose.yml`), розроблено `smoke_test.py` та UML-діаграму розгортання (`docs/diagrams/uml_deployment_lab5.puml`, `docs/reports/arkpz-pzpi-24-2-karban-vadym-task5.txt`).

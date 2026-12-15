@@ -1,0 +1,444 @@
+МІНІСТЕРСТВО ОСВІТИ І НАУКИ УКРАЇНИ
+ХАРКІВСЬКИЙ НАЦІОНАЛЬНИЙ УНІВЕРСИТЕТ РАДІОЕЛЕКТРОНІКИ
+Кафедра ПІ
+
+Звіт з лабораторної роботи №5
+з дисципліни «Аналіз та рефакторинг коду програмного забезпечення»
+
+Виконав: ст. гр. ПЗПІ-24-2 Карбань В. В.
+Перевірив: Асист. Каф. ПІ Дашенков Д. С.
+Харків 2026
+================================================================================
+
+
+5 РОЗГОРТАННЯ ПРОГРАМНОЇ СИСТЕМИ ТА ДЕМОНСТРАЦІЯ ЇЇ РОБОТИ
+--------------------------------------------------------------------------------
+
+5.1 Мета роботи
+Метою лабораторної роботи №5 є контейнеризоване розгортання всіх розроблених програмних компонентів «Програмної системи для обліку зайнятості комірок за даними датчиків відстані» (SmartRack) — серверної частини на базі FastAPI/PostgreSQL 16 та апаратно-програмного IoT-клієнта на базі ESP32-WROOM-32 (1×4: A1–A4), — перевірка коректності розгортання за допомогою автоматизованого димового тестування (smoke_test.py) та наскрізна демонстрація реалізованої функціональності системи відповідно до розділу 2.2 документа Vision & Scope.
+
+5.2 Хід виконання роботи
+
+5.2.1 Архітектура розгортання та оркестрація Docker Compose
+Для відтворюваного розгортання серверної частини в єдиному робочому середовищі створено багатоконтейнерну конфігурацію docker-compose.yml (додаток А) і Docker-образ серверного застосунку backend/Dockerfile на базі офіційного легковагового образу python:3.11-slim. Образ містить усі залежності з requirements.txt, конфігурацію міграцій Alembic, вихідний код шарів API/сервісів/репозиторіїв і допоміжні утиліти з каталогу scripts/, а каталог .dockerignore виключає віртуальні середовища, кеш, секрети .env і локальні тести зі збирального контексту.
+Контейнер smartrack-backend залежить від стану здоров'я сервісу smartrack-postgres (condition: service_healthy), автоматично виконує накатку міграцій (alembic upgrade head), запускає ідемпотентну ініціалізацію стелажа 1×4 (python -m app.db.seed) без перезапису наявних калібрувань і піднімає ASGI-сервер Uvicorn на адресі 0.0.0.0:8000. Постійне збереження даних забезпечують іменовані томи Docker: smartrack_pg_data для таблиць PostgreSQL 16 та smartrack_backups для JSON-архівів резервного копіювання. Специфікацію вузлів розгортання подано в таблиці 5.1, а фізичну топологію зв'язків — на UML-діаграмі розгортання (рис. 5.1).
+
+Таблиця 5.1 — Специфікація вузлів і сервісів розгорнутої системи SmartRack
+Вузол / контейнер | Середовище / образ | Порти / протокол | Роль у розгорнутій системі
+------------------------------------------------------------
+smartrack-postgres | postgres:16-alpine | 5432 (хост 5433) | СКБД PostgreSQL 16 (БД smartrack, smartrack_test), том smartrack_pg_data
+smartrack-backend | python:3.11-slim (Dockerfile) | 8000 | FastAPI + Uvicorn, автоміграції Alembic, ідемпотентний seed, том smartrack_backups
+ESP32-WROOM-32 | smartrack_node.ino v1.3.0 | Wi-Fi 2.4 ГГц / BLE / I2C | Опитування 4×VL53L0X (PCA9548A 0x70), 4-DSP, LittleFS CRC32, BLE GATT 0xA000, CLI
+Робоча станція | Веббраузер / Python CLI | HTTP / WS :8000 | Адміністрування через Swagger UI (/docs), WebSocket /live, димовий тест smoke_test.py
+Зовнішні сервіси | Google Gemini API / NTP | HTTPS / UDP 123 | Хмарна AI-діагностика (gemini-4-hydrogen, store=False) та синхронізація UTC
+
+[Рисунок 5.1 — UML-діаграма розгортання програмної системи SmartRack (uml_deployment_lab5.png)]
+
+5.2.2 Процедура розгортання та автоматизоване димове тестування
+Розгортання серверного контуру виконується однією командою «docker compose up -d --build» у корені репозиторію після налаштування параметрів середовища у backend/.env (ключ GEMINI_API_KEY, JWT_SECRET_KEY та облікові дані БД). Для обміну даними з фізичним контролером ESP32 через локальну мережу Wi-Fi 2.4 ГГц (хост 192.168.0.190) вхідний TCP-порт 8000 відкрито правилом міжмережевого екрана Windows, а на мікроконтролер завантажено скетч smartrack_node.ino v1.3.0 зі схемою розділів No OTA (2MB APP / 2MB SPIFFS).
+Для формальної перевірки стану розгорнутого стека розроблено неруйнівний скрипт smoke_test.py (додаток Б), який послідовно перевіряє 12 контрольних точок через HTTP REST API: доступність PostgreSQL 16, JWT-авторизацію, наявність усіх 14 таблиць БД, інтернаціоналізацію uk/en (мм/in), системні налаштування, конфігурацію стелажа 1×4 зі збереженими калібруваннями, зведену аналітику, CSV-експорт із UTF-8 BOM та крапкою з комою, обчислення контрольної суми SHA-256 при експорті, dry-run очищення застарілих вимірів, синхронізацію пристрою /telemetry/config і блокування невалідного X-Device-Token кодом 401. Нижче наведено протокол активних контейнерів та результати димового тестування:
+
+Протокол стану контейнерів Docker Compose та проходження 12/12 перевірок smoke_test.py (детальніше в Додатку Б):
+NAME                 IMAGE                                  COMMAND                  SERVICE    CREATED              STATUS                        PORTS
+smartrack-backend    arkpz-pzpi-24-2-karban-vadym-backend   "sh -c 'alembic upgr…"   backend    About a minute ago   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+smartrack-postgres   postgres:16-alpine                     "docker-entrypoint.s…"   postgres   2 weeks ago          Up About a minute (healthy)   0.0.0.0:5433->5432/tcp, [::]:5433->5432/tcp
+
+[1/12] Health & PostgreSQL: OK (2026-12-15T11:53:41.251478Z)
+[2/12] JWT Auth (ADMIN): OK
+[3/12] Admin System Health: 14 tables OK
+[4/12] i18n & Unit Conversion (uk/мм <-> en/in): OK
+[5/12] System Settings: 3 entries OK
+[6/12] Rack 1x4 Scheme (rack-lab-01): ['A1:223mm', 'A2:242mm', 'A3:226mm', 'A4:233mm']
+[7/12] Analytics Summary: total_cells=4
+[8/12] Analytics CSV Export (UTF-8 BOM + semicolon): 238 bytes OK
+[9/12] Discrepancies Query: 7 records
+[10/12] Admin Audit/Certs/Export SHA-256 Verified: df62328bd045098e...
+[11/12] Retention Purge Dry-Run: affected=0
+[12/12] IoT Device Sync & Auth Guard: 1x4 config OK, invalid token -> 401
+ALL DEPLOYMENT SMOKE CHECKS PASSED (12/12)
+
+
+5.2.3 Демонстрація функціональності системи за Vision & Scope
+Відповідно до завдання лабораторної роботи №5 та розділу 2.2 документа Vision & Scope проведено комплексну демонстрацію роботи розгорнутої системи за всіма чотирма обов'язковими напрямами (табл. 5.2). Водночас перевірено, що автоматичне розгортання через контейнер зберегло всі реальні робочі калібрування комірок (A1: 223 мм, A2: 242 мм, A3: 226 мм, A4: 233 мм) і параметри правил (neighbor_window_sec = 90 с).
+
+Таблиця 5.2 — Матриця демонстрації функціональності розгорнутої системи SmartRack
+Блок демонстрації | Охоплені можливості Vision & Scope | Підтверджений результат тестування
+------------------------------------------------------------
+1. Бізнес-логіка (MF-1, MF-5, MF-6, MF-9) | DISC_01–DISC_07, Gemini AI, аналітика OR/IBR/SVU, 4-DSP | Виявлено DISC_03 (A2→A3, 76 мм, Δt=116.4 с), Gemini 0.95, one-click REASSIGN_BOOKING; CSV (BOM+;) OK
+2. Адміністрування сервера (вбудовані засоби) | RBAC, retention, SHA-256 бекап/експорт/імпорт, X.509, i18n, GDPR | 14 таблиць БД, валідація SHA-256 (df62328bd045098e...), dry-run purge, ECDSA P-256 сертифікати, uk/en та мм/in
+3. Налаштування IoT-клієнта (MF-3, NVS/CLI) | NVS Preferences, Serial CLI 115200, BLE GATT 0xA000 + PIN 240201 | Відмова без PIN (UNAUTHORIZED), live-потік 10 Гц, σ-калібрування A1=223, A2=242, A3=226, A4=233 мм (σ=1.49–1.99 мм)
+4. Взаємодія IoT ↔ Сервер (MF-2, REST/WS) | /telemetry/stream, /batch, /config, /calibration, WebSocket | Синхронізовано 123 + 10 записів із LittleFS за 0.4 с (overflow=0), 74 stream-записи, DEVICE_CLI + DEVICE_BLE у БД
+
+Додатково виконано аудит чистоти вихідного коду та повний регресійний прогін набору модульних та інтеграційних тестів pytest проти ізольованої тестової БД smartrack_test, які підтвердили 100 % працездатність усіх шарів системи після контейнеризації:
+
+Протокол аудиту коду та регресійного тестування pytest після розгортання:
+Audited 77 Python files, issues: 0
+Audited 17 Firmware files, issues: 0
+
+============================= test session starts =============================
+platform win32 -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\lab2_report\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\idusc\Desktop\University\3_Course\1_semestr\AtrC\arkpz-pzpi-24-2-karban-vadym\backend
+plugins: anyio-4.16.0
+collecting ... collected 20 items
+
+tests/test_admin.py::test_admin_user_lifecycle_rbac_and_audit_logs PASSED [  5%]
+tests/test_admin.py::test_admin_retention_purge_dry_run_and_execute PASSED [ 10%]
+tests/test_admin.py::test_admin_backup_export_import_and_checksum_validation PASSED [ 15%]
+tests/test_admin.py::test_admin_x509_certificates_issue_rotate_and_revoke PASSED [ 20%]
+tests/test_api.py::test_health_and_auth_rbac PASSED                      [ 25%]
+tests/test_api.py::test_rack_creation_scheme_and_qr_lookup PASSED        [ 30%]
+tests/test_api.py::test_ble_calibration_and_audit_logs PASSED            [ 35%]
+tests/test_api.py::test_booking_validation_conflict_and_placement_confirm PASSED [ 40%]
+tests/test_api.py::test_stream_batch_and_websocket_live_push PASSED      [ 45%]
+tests/test_api.py::test_i18n_units_collation_and_gdpr_lifecycle PASSED   [ 50%]
+tests/test_api.py::test_device_config_sync_and_calibration_endpoint PASSED [ 55%]
+tests/test_business_logic.py::test_discrepancy_rules_evaluate_and_one_click_neighbor_swap PASSED [ 60%]
+tests/test_business_logic.py::test_discrepancy_rules_confirmed_empty_premature_unbooked_overstay PASSED [ 65%]
+tests/test_business_logic.py::test_diagnostic_service_strips_pii PASSED  [ 70%]
+tests/test_business_logic.py::test_gemini_diagnostic_client_interactions_api PASSED [ 75%]
+tests/test_business_logic.py::test_mathematical_analytics_recompute_summary_and_csv_export PASSED [ 80%]
+tests/test_repositories.py::test_user_repository_duplicate_email_triggers_rollback PASSED [ 85%]
+tests/test_repositories.py::test_rack_and_cell_repository_queries PASSED [ 90%]
+tests/test_repositories.py::test_telemetry_repository_batch_deduplication PASSED [ 95%]
+tests/test_repositories.py::test_item_repository_active_lookup PASSED    [100%]
+
+======================== 20 passed in 66.39s (0:01:06) ========================
+
+
+5.3 Висновки
+У ході лабораторної роботи №5 виконано повне контейнеризоване розгортання програмної системи SmartRack (серверної частини FastAPI + PostgreSQL 16 на базі Docker Compose та апаратного IoT-вузла ESP32-WROOM-32 із чотирма ToF-датчиками VL53L0X). Проведені перевірки підтвердили безперебійну взаємодію всіх компонентів: автоматичне застосування міграцій Alembic, збереження реальних калібрувальних порогів (σ = 1.49–1.99 мм), безвтратну буферизацію телеметрії у LittleFS, захищене BLE/CLI-налаштування, виконання рушія правил DISC_01–DISC_07 з AI-діагностикою Google Gemini та функцій адміністрування (RBAC, SHA-256 бекапи, X.509, локалізація uk/en, GDPR). Автоматизовані тести (12/12 перевірок smoke_test.py і 20/20 тестів pytest) підтвердили готовність системи до демонстрації та подальшого впровадження клієнтських застосунків.
+
+================================================================================
+ДОДАТОК А
+================================================================================
+Конфігураційні файли контейнеризованого розгортання серверної частини SmartRack (Docker та змінні середовища).
+
+Лістинг А.1 — Опис Docker-образу серверної частини (backend/Dockerfile):
+  1 FROM python:3.11-slim
+  2 
+  3 ENV PYTHONDONTWRITEBYTECODE=1 \
+  4     PYTHONUNBUFFERED=1
+  5 
+  6 WORKDIR /app
+  7 
+  8 COPY requirements.txt .
+  9 RUN pip install --no-cache-dir -r requirements.txt
+ 10 
+ 11 COPY alembic.ini .
+ 12 COPY alembic ./alembic
+ 13 COPY app ./app
+ 14 COPY scripts ./scripts
+ 15 
+ 16 RUN mkdir -p /app/backups
+ 17 
+ 18 EXPOSE 8000
+ 19 
+ 20 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=5 \
+ 21     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)" || exit 1
+ 22 
+ 23 CMD ["sh", "-c", "alembic upgrade head && python -m app.db.seed && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+
+
+Лістинг А.2 — Оркестрація стекa PostgreSQL 16 + FastAPI Backend (docker-compose.yml):
+  1 services:
+  2   postgres:
+  3     image: postgres:16-alpine
+  4     container_name: smartrack-postgres
+  5     restart: unless-stopped
+  6     environment:
+  7       POSTGRES_USER: ${POSTGRES_USER:-smartrack}
+  8       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smartrack_dev_pass}
+  9       POSTGRES_DB: ${POSTGRES_DB:-smartrack}
+ 10     ports:
+ 11       - "${POSTGRES_PORT:-5433}:5432"
+ 12     volumes:
+ 13       - smartrack_pg_data:/var/lib/postgresql/data
+ 14       - ./infra/postgres/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+ 15     healthcheck:
+ 16       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-smartrack} -d ${POSTGRES_DB:-smartrack}"]
+ 17       interval: 5s
+ 18       timeout: 5s
+ 19       retries: 10
+ 20 
+ 21   backend:
+ 22     build:
+ 23       context: ./backend
+ 24       dockerfile: Dockerfile
+ 25     container_name: smartrack-backend
+ 26     restart: unless-stopped
+ 27     depends_on:
+ 28       postgres:
+ 29         condition: service_healthy
+ 30     env_file:
+ 31       - path: ./backend/.env
+ 32         required: false
+ 33     environment:
+ 34       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-smartrack}:${POSTGRES_PASSWORD:-smartrack_dev_pass}@postgres:5432/${POSTGRES_DB:-smartrack}
+ 35       TEST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-smartrack}:${POSTGRES_PASSWORD:-smartrack_dev_pass}@postgres:5432/smartrack_test
+ 36       BACKUPS_DIR: /app/backups
+ 37     ports:
+ 38       - "${APP_PORT:-8000}:8000"
+ 39     volumes:
+ 40       - smartrack_backups:/app/backups
+ 41     healthcheck:
+ 42       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+ 43       interval: 15s
+ 44       timeout: 5s
+ 45       retries: 5
+ 46       start_period: 15s
+ 47 
+ 48 volumes:
+ 49   smartrack_pg_data:
+ 50   smartrack_backups:
+
+
+Лістинг А.3 — Виключення контексту збірки (backend/.dockerignore):
+  1 .venv/
+  2 venv/
+  3 __pycache__/
+  4 *.py[cod]
+  5 .pytest_cache/
+  6 .env
+  7 .env.*
+  8 backups/
+  9 tests/
+
+
+Лістинг А.4 — Шаблон конфігурації середовища розгортання (backend/.env.example):
+  1 POSTGRES_USER=smartrack
+  2 POSTGRES_PASSWORD=smartrack_dev_pass
+  3 POSTGRES_DB=smartrack
+  4 POSTGRES_PORT=5433
+  5 DATABASE_URL=postgresql+psycopg://smartrack:smartrack_dev_pass@localhost:5433/smartrack
+  6 TEST_DATABASE_URL=postgresql+psycopg://smartrack:smartrack_dev_pass@localhost:5433/smartrack_test
+  7 JWT_SECRET_KEY=change-this-secret-key-in-production-32bytes
+  8 JWT_ALGORITHM=HS256
+  9 GEMINI_API_KEY=
+ 10 GEMINI_MODEL=gemini-4-hydrogen
+ 11 GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite
+ 12 GEMINI_TIMEOUT_SEC=15.0
+ 13 BACKUPS_DIR=backups
+ 14 APP_HOST=127.0.0.1
+ 15 APP_PORT=8000
+
+
+================================================================================
+ДОДАТОК Б
+================================================================================
+Лістинг скрипту автоматизованої перевірки розгортання (smoke_test.py) та документація швидкого старту.
+
+Лістинг Б.1 — Скрипт комплексного димового тестування розгортання (backend/scripts/smoke_test.py):
+  1 import argparse
+  2 import hashlib
+  3 import json
+  4 import sys
+  5 import httpx
+  6 
+  7 DEMO_DEVICE_TOKEN = "srk_dev_nure_lab01_demo_token"
+  8 
+  9 def run_smoke_test(base_url: str) -> None:
+ 10     passed = 0
+ 11     total = 12
+ 12 
+ 13     with httpx.Client(base_url=base_url, timeout=15.0) as client:
+ 14         r = client.get("/api/v1/health")
+ 15         r.raise_for_status()
+ 16         h = r.json()
+ 17         assert h["status"] == "ok" and h["database"] == "connected", h
+ 18         passed += 1
+ 19         print(f"[{passed}/{total}] Health & PostgreSQL: OK ({h['timestamp_utc']})")
+ 20 
+ 21         login_resp = client.post(
+ 22             "/api/v1/auth/login",
+ 23             json={"email": "admin@nure.ua", "password": "AdminPass123!"},
+ 24         )
+ 25         login_resp.raise_for_status()
+ 26         token = login_resp.json()["access_token"]
+ 27         admin_hdr = {"Authorization": f"Bearer {token}"}
+ 28         passed += 1
+ 29         print(f"[{passed}/{total}] JWT Auth (ADMIN): OK")
+ 30 
+ 31         sys_health = client.get("/api/v1/admin/system/health", headers=admin_hdr)
+ 32         sys_health.raise_for_status()
+ 33         sh = sys_health.json()
+ 34         assert len(sh["table_row_counts"]) >= 14, sh
+ 35         passed += 1
+ 36         print(f"[{passed}/{total}] Admin System Health: {len(sh['table_row_counts'])} tables OK")
+ 37 
+ 38         items_uk = client.get(
+ 39             "/api/v1/items",
+ 40             headers={**admin_hdr, "Accept-Language": "uk", "X-Unit-System": "metric"},
+ 41         )
+ 42         items_uk.raise_for_status()
+ 43         items_en = client.get(
+ 44             "/api/v1/items",
+ 45             headers={**admin_hdr, "Accept-Language": "en", "X-Unit-System": "imperial"},
+ 46         )
+ 47         items_en.raise_for_status()
+ 48         assert items_uk.json()[0]["expected_height"]["display_unit"] == "мм"
+ 49         assert items_en.json()[0]["expected_height"]["display_unit"] == "in"
+ 50         passed += 1
+ 51         print(f"[{passed}/{total}] i18n & Unit Conversion (uk/мм <-> en/in): OK")
+ 52 
+ 53         settings_resp = client.get("/api/v1/settings", headers=admin_hdr)
+ 54         settings_resp.raise_for_status()
+ 55         assert len(settings_resp.json()) >= 3
+ 56         passed += 1
+ 57         print(f"[{passed}/{total}] System Settings: {len(settings_resp.json())} entries OK")
+ 58 
+ 59         racks_resp = client.get("/api/v1/racks", headers=admin_hdr)
+ 60         racks_resp.raise_for_status()
+ 61         rack = next(x for x in racks_resp.json() if x["code"] == "rack-lab-01")
+ 62         assert rack["rows_count"] == 1 and rack["cols_count"] == 4, rack
+ 63         scheme_resp = client.get(f"/api/v1/racks/{rack['id']}/scheme", headers=admin_hdr)
+ 64         scheme_resp.raise_for_status()
+ 65         cells = scheme_resp.json()["cells"]
+ 66         assert [c["cell_code"] for c in cells] == ["A1", "A2", "A3", "A4"], cells
+ 67         passed += 1
+ 68         print(f"[{passed}/{total}] Rack 1x4 Scheme ({rack['code']}): {[c['cell_code'] + ':' + str(c['baseline']['mm']) + 'mm' for c in cells]}")
+ 69 
+ 70         summary_resp = client.get(f"/api/v1/analytics/racks/{rack['id']}/summary", headers=admin_hdr)
+ 71         summary_resp.raise_for_status()
+ 72         assert summary_resp.json()["total_cells"] == 4
+ 73         passed += 1
+ 74         print(f"[{passed}/{total}] Analytics Summary: total_cells={summary_resp.json()['total_cells']}")
+ 75 
+ 76         csv_resp = client.get(
+ 77             "/api/v1/analytics/aggregates/export",
+ 78             headers={**admin_hdr, "Accept-Language": "uk"},
+ 79         )
+ 80         csv_resp.raise_for_status()
+ 81         assert csv_resp.content.startswith(b"\xef\xbb\xbf")
+ 82         assert ";" in csv_resp.content.decode("utf-8-sig")
+ 83         passed += 1
+ 84         print(f"[{passed}/{total}] Analytics CSV Export (UTF-8 BOM + semicolon): {len(csv_resp.content)} bytes OK")
+ 85 
+ 86         disc_resp = client.get("/api/v1/discrepancies", headers=admin_hdr)
+ 87         disc_resp.raise_for_status()
+ 88         passed += 1
+ 89         print(f"[{passed}/{total}] Discrepancies Query: {len(disc_resp.json())} records")
+ 90 
+ 91         audits = client.get("/api/v1/admin/audit-logs?limit=20", headers=admin_hdr)
+ 92         audits.raise_for_status()
+ 93         certs = client.get("/api/v1/admin/certificates", headers=admin_hdr)
+ 94         certs.raise_for_status()
+ 95         export_resp = client.get("/api/v1/admin/export", headers=admin_hdr)
+ 96         export_resp.raise_for_status()
+ 97         bundle = export_resp.json()
+ 98         canonical = json.dumps(bundle["data"], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+ 99         actual_sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+100         assert actual_sha == bundle["sha256_checksum"], (actual_sha, bundle["sha256_checksum"])
+101         passed += 1
+102         print(f"[{passed}/{total}] Admin Audit/Certs/Export SHA-256 Verified: {actual_sha[:16]}...")
+103 
+104         purge_resp = client.post(
+105             "/api/v1/admin/maintenance/purge-expired",
+106             json={"dry_run": True, "telemetry_retention_days": 30},
+107             headers=admin_hdr,
+108         )
+109         purge_resp.raise_for_status()
+110         assert purge_resp.json()["dry_run"] is True
+111         passed += 1
+112         print(f"[{passed}/{total}] Retention Purge Dry-Run: affected={purge_resp.json()['telemetry_readings_affected']}")
+113 
+114         dev_hdr = {"X-Device-Token": DEMO_DEVICE_TOKEN, "X-Rack-Code": "rack-lab-01"}
+115         dev_cfg = client.get("/api/v1/telemetry/config", headers=dev_hdr)
+116         dev_cfg.raise_for_status()
+117         cfg_json = dev_cfg.json()
+118         assert [c["cell_code"] for c in cfg_json["cells"]] == ["A1", "A2", "A3", "A4"]
+119         assert cfg_json["server_time_utc"].endswith("Z")
+120         bad_dev = client.get("/api/v1/telemetry/config", headers={"X-Device-Token": "invalid"})
+121         assert bad_dev.status_code == 401
+122         passed += 1
+123         print(f"[{passed}/{total}] IoT Device Sync & Auth Guard: 1x4 config OK, invalid token -> 401")
+124 
+125     print(f"ALL DEPLOYMENT SMOKE CHECKS PASSED ({passed}/{total})")
+126 
+127 if __name__ == "__main__":
+128     parser = argparse.ArgumentParser(description="Перевірка розгортання SmartRack API")
+129     parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="Базова адреса розгорнутого API")
+130     args = parser.parse_args()
+131     try:
+132         run_smoke_test(args.base_url)
+133     except Exception as exc:
+134         print(f"SMOKE TEST FAILED: {exc}", file=sys.stderr)
+135         sys.exit(1)
+
+
+Лістинг Б.2 — Оновлена коренева інструкція розгортання та архітектури проєкту (README.md):
+  1 ПЗПІ-24-2
+  2 
+  3 Карбань Вадим
+  4 
+  5 Програмна система для обліку зайнятості комірок за даними датчиків відстані
+  6 
+  7 ---
+  8 
+  9 # SmartRack — IoT-Enabled Cell Occupancy Accounting System
+ 10 
+ 11 Модульна програмна система для автоматизованого обліку зайнятості комірок лабораторних стелажів на основі 1D-датчиків відстані (Privacy-by-Design, без відеоспостереження та біометрії).
+ 12 
+ 13 ## Архітектура та структура репозиторію
+ 14 
+ 15 Репозиторій організовано як масштабований монорепозиторій для послідовної реалізації всіх рівнів системи без дублювання коду між лабораторними роботами:
+ 16 
+ 17 ```text
+ 18 .
+ 19 ├── docker-compose.yml       # Повне розгортання: PostgreSQL 16 + FastAPI Backend із healthcheck та volumes
+ 20 ├── backend/                 # Серверна частина: Python 3.11, FastAPI, SQLAlchemy 2.0, Alembic, pytest
+ 21 │   ├── Dockerfile           # Образ серверної частини (автоміграції Alembic + seed + Uvicorn :8000)
+ 22 │   ├── alembic/             # Міграції схеми PostgreSQL 16 (14 таблиць у 3НФ)
+ 23 │   ├── app/                 # Шари API, core (i18n/auth/exceptions), db, models, repositories, schemas, services
+ 24 │   ├── scripts/             # Допоміжні утиліти (smoke_test.py, export_openapi.py, simulate_rack.py)
+ 25 │   └── tests/               # Модульні та інтеграційні тести (20 тестів pytest на PostgreSQL)
+ 26 ├── firmware/                # IoT-клієнт ESP32-WROOM-32 + PCA9548A + 4x VL53L0X (1x4: A1–A4)
+ 27 │   └── smartrack_node/      # Модульний Arduino-скетч (4-етапний DSP, LittleFS CRC32, BLE GATT, Serial CLI, NVS)
+ 28 ├── web/                     # Вебклієнт (запланований наступний етап)
+ 29 ├── mobile/                  # Мобільний клієнт Android (запланований наступний етап)
+ 30 ├── infra/                   # Конфігурації інфраструктури та ініціалізація сервісів
+ 31 │   └── postgres/            # SQL-скрипти ініціалізації баз даних (smartrack, smartrack_test)
+ 32 └── docs/                    # Централізована документація проєкту
+ 33     ├── api/                 # Специфікація REST API у форматі OpenAPI 3.1 (51 шлях в openapi.json)
+ 34     ├── diagrams/            # Архітектурні діаграми (PlantUML) та ER/БД-схеми (Draw.io)
+ 35     └── reports/             # Текстові версії звітів і Vision & Scope (UTF-8)
+ 36 ```
+ 37 
+ 38 ## Швидке розгортання однією командою (Docker Compose)
+ 39 
+ 40 1. **Зібрати та запустити повний стек (`smartrack-postgres` + `smartrack-backend`):**
+ 41    ```bash
+ 42    docker compose up -d --build
+ 43    docker compose ps
+ 44    ```
+ 45    Сервер автоматично застосовує міграції Alembic (`alembic upgrade head`), ініціалізує чисту конфігурацію стелажа **1×4 (`A1–A4`)** без дублювання вже відкаліброваних значень та відкриває API на порту `8000` (Swagger UI: `http://127.0.0.1:8000/docs`).
+ 46 
+ 47 2. **Перевірити розгортання димовим тестом:**
+ 48    ```bash
+ 49    python backend/scripts/smoke_test.py --base-url http://127.0.0.1:8000
+ 50    ```
+ 51 
+ 52 ## Локальний запуск для розробки та тестування (`backend/`)
+ 53 
+ 54 ```bash
+ 55 cd backend
+ 56 python -m venv .venv
+ 57 # Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
+ 58 pip install -r requirements.txt
+ 59 alembic upgrade head
+ 60 python -m app.db.seed
+ 61 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+ 62 pytest -v
+ 63 ```
+ 64 
+ 65 ## Прошивка та підключення IoT-стенду ESP32 (`firmware/`)
+ 66 
+ 67 Детальні інструкції щодо підключення `ESP32-WROOM-32 + PCA9548A + 4×VL53L0X`, налаштування Arduino IDE (`No OTA 2MB APP / 2MB SPIFFS`), команд `Serial CLI` (`115200 baud`) і характеристик `BLE GATT` наведено у `firmware/README.md`.
+ 68 
+ 69 ## Етапи виконання проєкту
+ 70 
+ 71 - **ЛР №1 (Vision & Scope):** сформовано вимоги, 5-рівневу архітектуру, правила `DISC_01`–`DISC_07` та модель станів (`docs/reports/arkpz-pzpi-24-2-karban-vadym-task1.txt`).
+ 72 - **ЛР №2 (БД, ORM та REST/WebSocket API):** реалізовано базову схему PostgreSQL 16, репозиторії SQLAlchemy 2.0, REST/WebSocket API, i18n (`uk`/`en`, `мм`/`in`, UTC+локальний час), GDPR та Draw.io діаграми (`docs/reports/arkpz-pzpi-24-2-karban-vadym-task2.txt`).
+ 73 - **ЛР №3 (Бізнес-логіка та адміністрування):** реалізовано рушій `DISC_01`–`DISC_07` із one-click діями, 3-рівневу AI-діагностику (Google Gemini + fallback), математичну аналітику (`OR`, `IBR`, `SVU`, $\sigma$, CSV з UTF-8 BOM), адміністрування користувачів, retention purge, SHA-256 бекапи/імпорт та X.509-сертифікати (`docs/reports/arkpz-pzpi-24-2-karban-vadym-task3.txt`).
+ 74 - **ЛР №4 (IoT-клієнт ESP32):** реалізовано модульну прошивку `v1.3.0` (4-етапний DSP, 25-точкове $\sigma$-калібрування, LittleFS CRC32 буфер, NVS, BLE GATT з 6-значним PIN, Serial CLI), адаптацію бекенду під реальний стелаж `1×4` (`GET /telemetry/config`, `POST /telemetry/calibration`) та наскрізну перевірку на реальному обладнанні (`docs/reports/arkpz-pzpi-24-2-karban-vadym-task4.txt`).
+ 75 - **ЛР №5 (Розгортання та демонстрація):** контейнеризовано серверну частину (`backend/Dockerfile`, `docker-compose.yml`), розроблено `smoke_test.py` та UML-діаграму розгортання (`docs/diagrams/uml_deployment_lab5.puml`, `docs/reports/arkpz-pzpi-24-2-karban-vadym-task5.txt`).

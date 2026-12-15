@@ -1,0 +1,62 @@
+@startuml uml_deployment_lab5
+top to bottom direction
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 11
+skinparam shadowing false
+skinparam ranksep 60
+skinparam nodesep 40
+skinparam node {
+  BackgroundColor #F8FAFC
+  BorderColor #3B6EA5
+}
+skinparam database {
+  BackgroundColor #EFF6FF
+  BorderColor #1D4ED8
+}
+skinparam cloud {
+  BackgroundColor #F0FDF4
+  BorderColor #15803D
+}
+
+title UML-діаграма розгортання програмної системи SmartRack
+
+node "Периферія датчиків\nPCA9548A (0x70) + 4x VL53L0X\nКомірки A1..A4 (CH0..CH3)" as Sensors
+
+node "Смартфон техніка\n(iOS / Android)" as Phone {
+  artifact "BLE GATT клієнт\n(nRF Connect)" as BLEApp
+}
+
+node "Робоча станція адміністратора\n(Браузер / Термінал)" as AdminPC {
+  artifact "Swagger UI (/docs)\nWebSocket (/live)\nsmoke_test.py" as Browser
+}
+
+node "IoT-вузол ESP32-WROOM-32\n(MAC: 8C:94:DF:71:41:7C)" as ESP {
+  artifact "smartrack_node.ino v1.3.0\n(4-DSP, BLE, Serial CLI)" as FW
+  database "NVS Preferences\n(Wi-Fi, PIN, Пороги)" as NVS
+  database "LittleFS Flash\n(/ringbuf.bin CRC32)" as LFS
+}
+
+node "Сервер розгортання — Docker Host (LAN 192.168.0.190)" as Host {
+  node "Container: smartrack-backend\n(python:3.11-slim)" as AppCont {
+    artifact "FastAPI + Uvicorn :8000\nAlembic Auto-Migrate" as API
+    database "Volume: smartrack_backups\n(JSON SHA-256 бекапи)" as BkpVol
+  }
+  node "Container: smartrack-postgres\n(postgres:16-alpine)" as DbCont {
+    database "PostgreSQL 16 (:5432 / host :5433)\nБД: smartrack, smartrack_test\nVolume: smartrack_pg_data" as PG
+  }
+}
+
+cloud "Зовнішні сервіси" as Cloud {
+  artifact "Google Gemini API\n(4-hydrogen / 3.5-flash-lite)" as Gemini
+  artifact "NTP-сервер часу\n(pool.ntp.org)" as NTP
+}
+
+Sensors --> FW : "I2C 100 кГц\n(GPIO 21/22)"
+Phone <--> FW : "BLE 4.2 GATT\n(0xA000, PIN 240201)"
+FW --> API : "Wi-Fi 2.4 ГГц, HTTP :8000\n(/stream, /batch, /config)"
+AdminPC --> API : "HTTP / WebSocket\n(:8000)"
+API <--> PG : "TCP :5432\nSQLAlchemy / psycopg3"
+API --> Gemini : "HTTPS (store=False)"
+FW --> NTP : "UDP :123 (UTC Sync)"
+@enduml
