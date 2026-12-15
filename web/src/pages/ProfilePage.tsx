@@ -47,7 +47,7 @@ export function ProfilePage() {
   };
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-6 w-full">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight">{t("profileTitle")}</h1>
         <p className="text-xs text-slate-500 mt-1">
@@ -88,8 +88,9 @@ export function ProfilePage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#0E1629]/90 p-6 space-y-4">
-        <h3 className="text-sm font-bold">{t("exportGdprBtn")}</h3>
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#0E1629]/90 p-6 space-y-4">
+          <h3 className="text-sm font-bold">{t("exportGdprBtn")}</h3>
         <button
           type="button"
           disabled={busy}
@@ -133,6 +134,7 @@ export function ProfilePage() {
             {t("anonymizeBtn")}
           </button>
         </div>
+      </div>
       </div>
     </div>
   );

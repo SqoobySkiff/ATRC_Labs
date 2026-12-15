@@ -12,6 +12,7 @@ import { DiscrepanciesPage } from "./pages/DiscrepanciesPage";
 import { LiveRackPage } from "./pages/LiveRackPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import {
+  CellSignalHealthOut,
   ItemOut,
   RackOut,
   RackSchemeOut,
@@ -27,20 +28,25 @@ function DashboardShell() {
   const [scheme, setScheme] = useState<RackSchemeOut | null>(null);
   const [items, setItems] = useState<ItemOut[]>([]);
   const [transitions, setTransitions] = useState<StateTransitionOut[]>([]);
+  const [sensorHealth, setSensorHealth] = useState<CellSignalHealthOut[]>([]);
   const [openDiscrepanciesCount, setOpenDiscrepanciesCount] = useState<number>(0);
   const [highlightedCellCode, setHighlightedCellCode] = useState<string | null>(null);
 
-  const selectedRackCode =
-    racks.find((r) => r.id === selectedRackId)?.code ?? scheme?.rack.code ?? null;
+  const selectedRack = racks.find((r) => r.id === selectedRackId) ?? scheme?.rack ?? null;
+  const selectedRackCode = selectedRack?.code ?? null;
 
   const refreshSchemeOnly = useCallback(async (rackId: string) => {
     if (!rackId) return;
-    const [nextScheme, nextTransitions] = await Promise.all([
+    const [nextScheme, nextTransitions, nextSummary] = await Promise.all([
       api.racks.getScheme(rackId),
       api.telemetry.listTransitions(30),
+      api.analytics.getRackSummary(rackId, 7).catch(() => null),
     ]);
     setScheme(nextScheme);
     setTransitions(nextTransitions);
+    if (nextSummary) {
+      setSensorHealth(nextSummary.sensor_health);
+    }
   }, []);
 
   const refreshAll = useCallback(async () => {
@@ -75,6 +81,17 @@ function DashboardShell() {
   }, [user, locale, unitSystem, refreshAll]);
 
   useEffect(() => {
+    if (!user || !selectedRackId) return;
+    const timer = window.setInterval(() => {
+      void Promise.all([
+        api.racks.list().then(setRacks).catch(() => undefined),
+        refreshSchemeOnly(selectedRackId).catch(() => undefined),
+      ]);
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [user, selectedRackId, refreshSchemeOnly]);
+
+  useEffect(() => {
     setActiveTab("rack");
   }, [user?.id]);
 
@@ -98,6 +115,21 @@ function DashboardShell() {
         }, 1200);
       }
 
+      const nowIso = new Date().toISOString();
+      setRacks((prev) =>
+        prev.map((r) =>
+          r.id === selectedRackId
+            ? {
+                ...r,
+                status: "ONLINE",
+                last_seen_at: r.last_seen_at
+                  ? { ...r.last_seen_at, utc: nowIso }
+                  : { utc: nowIso, local: nowIso, timezone: "UTC", text_direction: "ltr" },
+              }
+            : r
+        )
+      );
+
       if (event.event === "CELL_DISTANCE_UPDATED" && event.cell_code) {
         setScheme((prev) => {
           if (!prev) return prev;
@@ -108,6 +140,13 @@ function DashboardShell() {
 
           return {
             ...prev,
+            rack: {
+              ...prev.rack,
+              status: "ONLINE",
+              last_seen_at: prev.rack.last_seen_at
+                ? { ...prev.rack.last_seen_at, utc: nowIso }
+                : { utc: nowIso, local: nowIso, timezone: "UTC", text_direction: "ltr" },
+            },
             cells: prev.cells.map((cell) =>
               cell.cell_code === event.cell_code
                 ? {
@@ -174,6 +213,9 @@ function DashboardShell() {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
       wsConnected={connected}
+      activeRack={selectedRack}
+      cells={scheme?.cells ?? []}
+      sensorHealth={sensorHealth}
       openDiscrepanciesCount={openDiscrepanciesCount}
     >
       {activeTab === "rack" && (
@@ -187,6 +229,7 @@ function DashboardShell() {
           scheme={scheme}
           items={items}
           transitions={transitions}
+          sensorHealth={sensorHealth}
           wsEvents={events}
           onClearWsEvents={clearEvents}
           highlightedCellCode={highlightedCellCode}

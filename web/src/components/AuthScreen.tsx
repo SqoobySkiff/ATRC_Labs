@@ -49,8 +49,8 @@ const DEMO_PRESETS: PresetAccount[] = [
 export function AuthScreen() {
   const { locale, setLocale, theme, toggleTheme, login, register, notify, t } = useApp();
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("admin@nure.ua");
-  const [password, setPassword] = useState("AdminPass123!");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [gdprConsent, setGdprConsent] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -91,7 +91,7 @@ export function AuthScreen() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#070B14] bg-lab-grid flex flex-col justify-between p-4 sm:p-8">
-      <div className="max-w-5xl w-full mx-auto flex items-center justify-between">
+      <div className="max-w-6xl 2xl:max-w-7xl w-full mx-auto flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/25">
             <Cpu className="w-5 h-5 text-white" />
@@ -130,7 +130,7 @@ export function AuthScreen() {
         </div>
       </div>
 
-      <div className="max-w-5xl w-full mx-auto my-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div className="max-w-6xl 2xl:max-w-7xl w-full mx-auto my-8 grid grid-cols-1 lg:grid-cols-12 gap-6 2xl:gap-8 items-stretch">
         <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800/90 bg-white/90 dark:bg-slate-900/80 backdrop-blur-xl p-6 sm:p-8 shadow-2xl">
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             {t("loginTitle")}
@@ -189,6 +189,8 @@ export function AuthScreen() {
               <input
                 type="email"
                 required
+                autoComplete="off"
+                placeholder="name@nure.ua"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
@@ -202,6 +204,8 @@ export function AuthScreen() {
               <input
                 type="password"
                 required
+                autoComplete="new-password"
+                placeholder="••••••••"
                 minLength={mode === "register" ? 8 : 1}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

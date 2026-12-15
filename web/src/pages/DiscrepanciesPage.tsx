@@ -151,9 +151,9 @@ export function DiscrepanciesPage({
         ))}
       </div>
 
-      <div className="space-y-4">
+      <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4 2xl:gap-5">
         {items.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 p-10 text-center text-sm text-slate-500">
+          <div className="2xl:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 p-10 text-center text-sm text-slate-500">
             {t("noData")}
           </div>
         ) : (

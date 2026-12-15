@@ -228,14 +228,20 @@ class AnalyticsService:
             readings = self._analytics.list_readings_in_window(cell.id, window_start, now_utc)
             distances = [float(r.distance_mm) for r in readings]
             empty_distances = [float(r.distance_mm) for r in readings if not r.is_present]
+            recent_empty = empty_distances[-25:]
+            stationary_distances = (
+                recent_empty
+                if len(recent_empty) >= 2
+                else (empty_distances if len(empty_distances) >= 2 else distances)
+            )
             qualities = [float(r.signal_quality) for r in readings if r.signal_quality is not None]
 
             mean_dist = round(sum(distances) / len(distances), 2) if distances else None
-            sigma_dist = round(_sample_std_dev(distances), 2)
+            sigma_dist = round(_sample_std_dev(stationary_distances), 2)
             mean_quality = round(sum(qualities) / len(qualities), 3) if qualities else None
             baseline_drift = (
-                round((sum(empty_distances) / len(empty_distances)) - cell.baseline_mm, 2)
-                if empty_distances
+                round((sum(recent_empty) / len(recent_empty)) - cell.baseline_mm, 2)
+                if recent_empty
                 else 0.0
             )
             if abs(baseline_drift) > 15.0:

@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
   Menu,
   Moon,
   Package,
+  Radio,
   ShieldCheck,
   Sun,
   UserCircle,
@@ -18,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { CellOut, CellSignalHealthOut, RackOut } from "../types/api";
 
 export type NavTab =
   | "rack"
@@ -32,6 +34,9 @@ interface LayoutProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   wsConnected: boolean;
+  activeRack: RackOut | null;
+  cells: CellOut[];
+  sensorHealth: CellSignalHealthOut[];
   openDiscrepanciesCount: number;
   children: ReactNode;
 }
@@ -40,12 +45,39 @@ export function Layout({
   activeTab,
   onSelectTab,
   wsConnected,
+  activeRack,
+  cells,
+  sensorHealth,
   openDiscrepanciesCount,
   children,
 }: LayoutProps) {
   const { user, locale, setLocale, unitSystem, setUnitSystem, theme, toggleTheme, logout, toasts, dismissToast, t } =
     useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const lastSeenMs = activeRack?.last_seen_at?.utc ? Date.parse(activeRack.last_seen_at.utc) : NaN;
+  const ageSec = Number.isFinite(lastSeenMs) ? Math.max(0, Math.floor((nowMs - lastSeenMs) / 1000)) : null;
+  const espState =
+    ageSec !== null && ageSec <= 20
+      ? "online"
+      : ageSec !== null && ageSec <= 90
+        ? "lag"
+        : "offline";
+
+  const totalSensors = cells.length;
+  const healthySensors = cells.filter((c) => {
+    if (c.physical_state === "SENSOR_ERROR") return false;
+    const h = sensorHealth.find((s) => s.cell_id === c.id);
+    if (!h) return true;
+    return h.health_status !== "NOISY" && h.health_status !== "DRIFT_WARNING";
+  }).length;
+  const allSensorsOk = totalSensors > 0 && healthySensors === totalSensors;
 
   const isManagerOrAdmin = user?.role === "ADMIN" || user?.role === "LAB_MANAGER";
 
@@ -166,7 +198,7 @@ export function Layout({
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#070B14] bg-lab-grid flex text-slate-900 dark:text-slate-100">
-      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800/90 bg-white/90 dark:bg-[#0B1120]/95 backdrop-blur-xl z-30">
+      <aside className="no-print hidden lg:flex lg:w-64 2xl:w-72 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800/90 bg-white/90 dark:bg-[#0B1120]/95 backdrop-blur-xl z-30">
         {renderSidebarContent()}
       </aside>
 
@@ -182,9 +214,9 @@ export function Layout({
         </div>
       )}
 
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        <header className="no-print sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800/90 bg-white/80 dark:bg-[#0B1120]/80 backdrop-blur-xl px-4 sm:px-6 py-3">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div className="flex-1 lg:pl-64 2xl:pl-72 flex flex-col min-w-0">
+        <header className="no-print sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800/90 bg-white/80 dark:bg-[#0B1120]/80 backdrop-blur-xl px-4 sm:px-6 lg:px-8 2xl:px-12 py-3">
+          <div className="w-full max-w-[2400px] mx-auto flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -193,7 +225,7 @@ export function Layout({
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border ${
                     wsConnected
@@ -211,6 +243,39 @@ export function Layout({
                   )}
                   {wsConnected ? t("wsConnected") : t("wsReconnecting")}
                 </span>
+
+                {activeRack && (
+                  <span
+                    title={`${activeRack.code} · FW ${activeRack.firmware_version} · MAC ${activeRack.ble_mac_address}`}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border ${
+                      espState === "online"
+                        ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30"
+                        : espState === "lag"
+                          ? "bg-amber-500/15 text-amber-500 border-amber-500/30"
+                          : "bg-rose-500/15 text-rose-500 border-rose-500/30"
+                    }`}
+                  >
+                    <Cpu className="w-3.5 h-3.5" />
+                    {espState === "online"
+                      ? `${t("espOnline")} · ${ageSec}s`
+                      : espState === "lag"
+                        ? `${t("espLag")} · ${ageSec}s`
+                        : t("espOffline")}
+                  </span>
+                )}
+
+                {totalSensors > 0 && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border ${
+                      allSensorsOk
+                        ? "bg-sky-500/15 text-sky-400 border-sky-500/30"
+                        : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                    }`}
+                  >
+                    <Radio className="w-3.5 h-3.5" />
+                    {healthySensors}/{totalSensors} {allSensorsOk ? t("sensorsOk") : t("sensorsWarn")}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -281,7 +346,9 @@ export function Layout({
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-6 py-6 max-w-7xl w-full mx-auto">{children}</main>
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 2xl:px-12 py-6 w-full max-w-[2400px] mx-auto">
+          {children}
+        </main>
       </div>
 
       <div className="no-print fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0">

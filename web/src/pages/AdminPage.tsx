@@ -351,7 +351,7 @@ export function AdminPage({ racks }: AdminPageProps) {
             <h2 className="text-sm font-bold mb-3">
               PostgreSQL 14 Tables Row Counts ({health.checked_at.local})
             </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-7 gap-3">
               {Object.entries(health.table_row_counts).map(([tbl, count]) => (
                 <div
                   key={tbl}

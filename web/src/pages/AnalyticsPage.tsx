@@ -218,7 +218,7 @@ export function AnalyticsPage({ racks, selectedRackId, onSelectRackId }: Analyti
             <Activity className="w-4 h-4 text-sky-500" />
             {locale === "uk" ? "Стабільність датчиків VL53L0X (СКО σ, мм)" : "VL53L0X Noise StdDev (σ, mm)"}
           </h2>
-          <div className="h-64 w-full">
+          <div className="h-64 2xl:h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={sensorChartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.35} />
@@ -242,7 +242,7 @@ export function AnalyticsPage({ racks, selectedRackId, onSelectRackId }: Analyti
           <h2 className="text-sm font-bold mb-4">
             {locale === "uk" ? "Погодинні KPI (OR / IBR / SVU %)" : "Hourly Utilization (OR / IBR / SVU %)"}
           </h2>
-          <div className="h-64 w-full">
+          <div className="h-64 2xl:h-80 w-full">
             {hourlyChartData.length === 0 ? (
               <div className="h-full flex items-center justify-center text-xs text-slate-500">
                 {locale === "uk"
@@ -304,7 +304,9 @@ export function AnalyticsPage({ racks, selectedRackId, onSelectRackId }: Analyti
                       <td className="py-2">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            h.health_status === "OPTIMAL" || h.health_status === "OK"
+                            h.health_status === "HEALTHY" ||
+                            h.health_status === "OPTIMAL" ||
+                            h.health_status === "OK"
                               ? "bg-emerald-500/15 text-emerald-500"
                               : "bg-amber-500/15 text-amber-500"
                           }`}
@@ -328,7 +330,7 @@ export function AnalyticsPage({ racks, selectedRackId, onSelectRackId }: Analyti
                 {t("noData")}
               </div>
             ) : (
-              <div className="h-48 w-full">
+              <div className="h-48 2xl:h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={ruleChartData} layout="vertical">
                     <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.35} />

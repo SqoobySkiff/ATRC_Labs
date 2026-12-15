@@ -1,12 +1,19 @@
-import { FormEvent, useState } from "react";
-import { KeyRound, Plus, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { FormEvent, useEffect, useState } from "react";
+import { Cpu, KeyRound, Plus, Printer, Radio, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { api } from "../api/client";
 import { CellInspectorModal } from "../components/CellInspectorModal";
 import { QrPrintModal } from "../components/QrPrintModal";
 import { ShelfBayCard } from "../components/ShelfBayCard";
 import { useApp } from "../context/AppContext";
 import { LiveEventEntry } from "../hooks/useRackWebSocket";
-import { CellOut, ItemOut, RackOut, RackSchemeOut, StateTransitionOut } from "../types/api";
+import {
+  CellOut,
+  CellSignalHealthOut,
+  ItemOut,
+  RackOut,
+  RackSchemeOut,
+  StateTransitionOut,
+} from "../types/api";
 
 interface LiveRackPageProps {
   racks: RackOut[];
@@ -15,6 +22,7 @@ interface LiveRackPageProps {
   scheme: RackSchemeOut | null;
   items: ItemOut[];
   transitions: StateTransitionOut[];
+  sensorHealth: CellSignalHealthOut[];
   wsEvents: LiveEventEntry[];
   onClearWsEvents: () => void;
   highlightedCellCode: string | null;
@@ -28,13 +36,20 @@ export function LiveRackPage({
   scheme,
   items,
   transitions,
+  sensorHealth,
   wsEvents,
   onClearWsEvents,
   highlightedCellCode,
   onRefresh,
 }: LiveRackPageProps) {
   const { user, locale, notify, t } = useApp();
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [inspectCell, setInspectCell] = useState<CellOut | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
   const [inspectTab, setInspectTab] = useState<"overview" | "book" | "calibrate">("overview");
   const [qrPrintOpen, setQrPrintOpen] = useState(false);
   const [qrSearch, setQrSearch] = useState("");
@@ -61,6 +76,10 @@ export function LiveRackPage({
   const reservedCount = cells.filter((c) => c.ui_color === "BLUE" || c.ui_color === "YELLOW").length;
   const occupiedCount = cells.filter((c) => c.ui_color === "PURPLE").length;
   const anomalyCount = cells.filter((c) => c.ui_color === "RED").length;
+  const lastSeenMs = activeRack?.last_seen_at?.utc ? Date.parse(activeRack.last_seen_at.utc) : NaN;
+  const ageSec = Number.isFinite(lastSeenMs) ? Math.max(0, Math.floor((nowMs - lastSeenMs) / 1000)) : null;
+  const espOnline = ageSec !== null && ageSec <= 20;
+  const espLag = ageSec !== null && ageSec > 20 && ageSec <= 90;
 
   const handleQrSearch = async (e: FormEvent) => {
     e.preventDefault();
@@ -191,7 +210,63 @@ export function LiveRackPage({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      {activeRack && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-[#0E1629]/85 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono font-bold ${
+                espOnline
+                  ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30"
+                  : espLag
+                    ? "bg-amber-500/15 text-amber-500 border-amber-500/30"
+                    : "bg-rose-500/15 text-rose-500 border-rose-500/30"
+              }`}
+            >
+              <Cpu className="w-4 h-4" />
+              {espOnline ? t("espOnline") : espLag ? t("espLag") : t("espOffline")}
+              {ageSec !== null && <span>· {ageSec}s</span>}
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+              {t("hardwareDiagTitle")} · FW {activeRack.firmware_version} · {activeRack.ble_mac_address}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {cells.map((c) => {
+              const health = sensorHealth.find((s) => s.cell_id === c.id);
+              const isErr = c.physical_state === "SENSOR_ERROR";
+              const isWarn =
+                !isErr &&
+                health &&
+                (health.health_status === "NOISY" || health.health_status === "DRIFT_WARNING");
+              return (
+                <div
+                  key={c.id}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono font-semibold ${
+                    isErr
+                      ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                      : isWarn
+                        ? "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                        : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                  }`}
+                >
+                  <Radio className="w-3 h-3" />
+                  <span>{c.cell_code}</span>
+                  <span>
+                    {isErr
+                      ? "ERROR"
+                      : health
+                        ? `${health.health_status} σ=${health.std_dev_mm.toFixed(2)}`
+                        : "OK"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 2xl:gap-4">
         <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70">
           <div className="text-[11px] text-slate-500">{t("totalCells")}</div>
           <div className="text-2xl font-extrabold font-mono mt-0.5">{cells.length}</div>
@@ -236,11 +311,12 @@ export function LiveRackPage({
         </button>
       </form>
 
-      <div className={`grid ${gridColsClass} gap-4`}>
+      <div className={`grid ${gridColsClass} gap-4 2xl:gap-6`}>
         {cells.map((cell) => (
           <ShelfBayCard
             key={cell.id}
             cell={cell}
+            sensorHealth={sensorHealth.find((s) => s.cell_id === cell.id)}
             isLiveHighlighted={highlightedCellCode === cell.cell_code}
             onInspect={(c) => {
               setInspectTab("overview");
@@ -254,7 +330,7 @@ export function LiveRackPage({
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 2xl:gap-6">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-bold">{t("liveEventsTitle")}</h2>
@@ -268,7 +344,7 @@ export function LiveRackPage({
               </button>
             )}
           </div>
-          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+          <div className="space-y-2 max-h-72 2xl:max-h-96 overflow-y-auto pr-1">
             {wsEvents.length === 0 ? (
               <div className="text-xs text-slate-500 py-8 text-center">
                 {locale === "uk"
@@ -313,7 +389,7 @@ export function LiveRackPage({
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 p-4">
           <h2 className="text-sm font-bold mb-3">{t("transitionsTitle")}</h2>
-          <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="max-h-72 2xl:max-h-96 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
             <table className="w-full text-xs">
               <thead className="bg-slate-100 dark:bg-slate-950 text-slate-500">
                 <tr>

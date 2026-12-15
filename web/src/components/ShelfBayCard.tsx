@@ -1,9 +1,10 @@
 import { CalendarPlus, Eye, Radio } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { CellOut, UiColor } from "../types/api";
+import { CellOut, CellSignalHealthOut, UiColor } from "../types/api";
 
 interface ShelfBayCardProps {
   cell: CellOut;
+  sensorHealth?: CellSignalHealthOut;
   isLiveHighlighted?: boolean;
   onInspect: (cell: CellOut) => void;
   onQuickBook: (cell: CellOut) => void;
@@ -59,6 +60,7 @@ const COLOR_STYLES: Record<
 
 export function ShelfBayCard({
   cell,
+  sensorHealth,
   isLiveHighlighted,
   onInspect,
   onQuickBook,
@@ -74,6 +76,10 @@ export function ShelfBayCard({
     (Math.min(baseMm, cell.threshold_delta.mm) / baseMm) * 100
   );
   const isSensorError = cell.physical_state === "SENSOR_ERROR";
+  const isSensorWarn =
+    !isSensorError &&
+    sensorHealth &&
+    (sensorHealth.health_status === "NOISY" || sensorHealth.health_status === "DRIFT_WARNING");
   const fsmLabel = t(`fsm${cell.fsm_state}`);
 
   return (
@@ -98,7 +104,7 @@ export function ShelfBayCard({
           </span>
         </div>
 
-        <div className="relative h-44 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/90 dark:bg-[#070B14] overflow-hidden flex flex-col justify-between p-2.5">
+        <div className="relative h-48 xl:h-52 2xl:h-64 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/90 dark:bg-[#070B14] overflow-hidden flex flex-col justify-between p-2.5">
           <div className="relative z-10 flex items-center justify-center">
             <div className="px-2.5 py-0.5 rounded-md bg-slate-800 dark:bg-slate-800 border border-slate-600 text-[10px] font-mono font-bold text-sky-300 flex items-center gap-1 shadow">
               <Radio className="w-3 h-3 text-sky-400" />
@@ -161,6 +167,25 @@ export function ShelfBayCard({
                 : "—"}
             </div>
           </div>
+        </div>
+
+        <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800/80 flex items-center justify-between text-[11px] font-mono">
+          <span className="text-slate-500">VL53L0X</span>
+          <span
+            className={`font-bold ${
+              isSensorError
+                ? "text-rose-400"
+                : isSensorWarn
+                  ? "text-amber-400"
+                  : "text-emerald-400"
+            }`}
+          >
+            {isSensorError
+              ? "SENSOR_ERROR"
+              : sensorHealth
+                ? `${sensorHealth.health_status} · σ ${sensorHealth.std_dev_mm.toFixed(2)} mm`
+                : "OK"}
+          </span>
         </div>
       </div>
 
