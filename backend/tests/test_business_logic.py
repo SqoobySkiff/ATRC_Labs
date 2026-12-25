@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db.seed import DEMO_RACK_DEVICE_TOKEN
 from app.models.booking import Booking, PlacementEvent
 from app.models.cell import Cell
 from app.models.enums import (
@@ -459,3 +460,169 @@ def test_mathematical_analytics_recompute_summary_and_csv_export(
     assert "Зайнятість (%)" in csv_text
     assert ";" in csv_text
     assert "50.00" in csv_text
+
+def test_stream_clock_skew_normalization(client: TestClient, db_session: Session) -> None:
+    dev_hdr = {"X-Device-Token": DEMO_RACK_DEVICE_TOKEN, "X-Rack-Code": "rack-lab-01"}
+    skewed_ts = datetime.now(timezone.utc) - timedelta(days=25)
+    before = datetime.now(timezone.utc)
+    resp = client.post(
+        "/api/v1/telemetry/stream",
+        json={
+            "rack_id": "rack-lab-01",
+            "cell_code": "A1",
+            "distance_mm": 220,
+            "is_present": False,
+            "recorded_at": skewed_ts.isoformat(),
+        },
+        headers=dev_hdr,
+    )
+    after = datetime.now(timezone.utc)
+    assert resp.status_code == 201, resp.text
+    reading = db_session.scalar(
+        select(TelemetryReading).where(TelemetryReading.id == resp.json()["reading_id"])
+    )
+    assert reading is not None
+    rec = reading.recorded_at if reading.recorded_at.tzinfo else reading.recorded_at.replace(tzinfo=timezone.utc)
+    assert abs((rec - before).total_seconds()) <= 10 or abs((rec - after).total_seconds()) <= 10
+
+def test_disc_06_steady_state_guard(client: TestClient, db_session: Session) -> None:
+    admin_hdr = _auth_headers(client, "admin@nure.ua", "AdminPass123!")
+    now_utc = datetime.now(timezone.utc)
+    rack = db_session.scalar(select(Rack).where(Rack.code == "rack-lab-01"))
+    assert rack is not None
+    cell_a1 = db_session.scalar(select(Cell).where(Cell.rack_id == rack.id, Cell.cell_code == "A1"))
+    item_osc = db_session.scalar(select(Item).where(Item.sku == "OSC-FNIRSI-01"))
+    student = db_session.scalar(select(User).where(User.email == "vadym.karban@nure.ua"))
+    assert cell_a1 and item_osc and student
+
+    cell_a1.baseline_mm = 300
+    cell_a1.physical_state = CellPhysicalState.OCCUPIED.value
+    cell_a1.logical_status = CellLogicalStatus.CONFIRMED_OCCUPIED.value
+    cell_a1.last_distance_mm = 173
+    db_session.add(
+        Booking(
+            cell_id=cell_a1.id,
+            item_id=item_osc.id,
+            user_id=student.id,
+            booked_by_label=student.public_label,
+            start_time=now_utc - timedelta(hours=1),
+            end_time=now_utc + timedelta(hours=2),
+            status=BookingStatus.CONFIRMED.value,
+        )
+    )
+    db_session.add(
+        StateTransition(
+            cell_id=cell_a1.id,
+            from_state=CellPhysicalState.EMPTY.value,
+            to_state=CellPhysicalState.OCCUPIED.value,
+            prev_distance_mm=300,
+            new_distance_mm=145,
+            derived_height_mm=155,
+            stabilization_ms=3000,
+            occurred_at=now_utc - timedelta(seconds=30),
+        )
+    )
+    r1 = TelemetryReading(
+        cell_id=cell_a1.id,
+        ingestion_mode=IngestionMode.STREAM.value,
+        distance_mm=145,
+        baseline_mm=300,
+        estimated_height_mm=155,
+        is_present=True,
+        sigma_mm=0.5,
+        signal_quality=0.95,
+        recorded_at=now_utc - timedelta(seconds=6),
+    )
+    r2 = TelemetryReading(
+        cell_id=cell_a1.id,
+        ingestion_mode=IngestionMode.STREAM.value,
+        distance_mm=173,
+        baseline_mm=300,
+        estimated_height_mm=127,
+        is_present=True,
+        sigma_mm=0.5,
+        signal_quality=0.95,
+        recorded_at=now_utc - timedelta(seconds=3),
+    )
+    db_session.add_all([r1, r2])
+    db_session.commit()
+
+    eval_moving = client.post(
+        "/api/v1/discrepancies/evaluate",
+        json={"rack_id": str(rack.id)},
+        headers=admin_hdr,
+    )
+    assert eval_moving.status_code == 200
+    moving_rules = [d["rule_code"] for d in eval_moving.json()["created"]]
+    assert DiscrepancyRuleCode.DISC_06_DIMENSION_MISMATCH.value not in moving_rules
+
+    db_session.delete(r1)
+    db_session.add_all(
+        [
+            TelemetryReading(
+                cell_id=cell_a1.id,
+                ingestion_mode=IngestionMode.STREAM.value,
+                distance_mm=174,
+                baseline_mm=300,
+                estimated_height_mm=126,
+                is_present=True,
+                sigma_mm=0.5,
+                signal_quality=0.95,
+                recorded_at=now_utc - timedelta(seconds=2),
+            ),
+            TelemetryReading(
+                cell_id=cell_a1.id,
+                ingestion_mode=IngestionMode.STREAM.value,
+                distance_mm=173,
+                baseline_mm=300,
+                estimated_height_mm=127,
+                is_present=True,
+                sigma_mm=0.5,
+                signal_quality=0.95,
+                recorded_at=now_utc - timedelta(seconds=1),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    eval_steady = client.post(
+        "/api/v1/discrepancies/evaluate",
+        json={"rack_id": str(rack.id)},
+        headers=admin_hdr,
+    )
+    assert eval_steady.status_code == 200
+    steady_rules = [d["rule_code"] for d in eval_steady.json()["created"]]
+    assert DiscrepancyRuleCode.DISC_06_DIMENSION_MISMATCH.value in steady_rules
+
+def test_cancel_booking_resets_reserved_expired(client: TestClient, db_session: Session) -> None:
+    admin_hdr = _auth_headers(client, "admin@nure.ua", "AdminPass123!")
+    now_utc = datetime.now(timezone.utc)
+    rack = db_session.scalar(select(Rack).where(Rack.code == "rack-lab-01"))
+    assert rack is not None
+    cell_a1 = db_session.scalar(select(Cell).where(Cell.rack_id == rack.id, Cell.cell_code == "A1"))
+    item_osc = db_session.scalar(select(Item).where(Item.sku == "OSC-FNIRSI-01"))
+    student = db_session.scalar(select(User).where(User.email == "vadym.karban@nure.ua"))
+    assert cell_a1 and item_osc and student
+
+    booking = Booking(
+        cell_id=cell_a1.id,
+        item_id=item_osc.id,
+        user_id=student.id,
+        booked_by_label=student.public_label,
+        start_time=now_utc - timedelta(hours=3),
+        end_time=now_utc - timedelta(hours=1),
+        status=BookingStatus.CONFIRMED.value,
+    )
+    db_session.add(booking)
+    cell_a1.physical_state = CellPhysicalState.EMPTY.value
+    cell_a1.logical_status = CellLogicalStatus.RESERVED_EXPIRED.value
+    db_session.commit()
+
+    resp = client.patch(f"/api/v1/bookings/{booking.id}/cancel", headers=admin_hdr)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == BookingStatus.CANCELLED.value
+
+    db_session.expire_all()
+    reloaded = db_session.get(Cell, cell_a1.id)
+    assert reloaded is not None
+    assert reloaded.logical_status == CellLogicalStatus.FREE.value

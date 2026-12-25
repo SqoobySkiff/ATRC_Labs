@@ -25,6 +25,7 @@ from app.models.enums import (
     PlacementEventType,
 )
 from app.models.rack import Rack
+from app.models.telemetry import StateTransition
 from app.models.user import User
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.discrepancy_repository import DiscrepancyRepository
@@ -114,6 +115,33 @@ class DiscrepancyService:
         self._session.flush()
         return disc, True
 
+    def _is_steady_dimension_mismatch(
+        self,
+        cell: Cell,
+        expected_height_mm: int,
+        height_tolerance_mm: int,
+        last_tr: StateTransition | None,
+        now_utc: datetime,
+    ) -> bool:
+        if last_tr is not None and last_tr.to_state == CellPhysicalState.OCCUPIED.value:
+            elapsed = (now_utc - last_tr.occurred_at).total_seconds()
+            if 0 <= elapsed < 5:
+                return False
+        recent = self._discrepancies.get_recent_readings(cell.id, limit=3)
+        if not recent:
+            return True
+        if len(recent) < 2:
+            return False
+        if not all(r.is_present for r in recent):
+            return False
+        distances = [r.distance_mm for r in recent]
+        if max(distances) - min(distances) > 10:
+            return False
+        return all(
+            abs(r.estimated_height_mm - expected_height_mm) > height_tolerance_mm
+            for r in recent
+        )
+
     def _evaluate_cell_rules(
         self,
         rack: Rack,
@@ -149,6 +177,13 @@ class DiscrepancyService:
                 cell.physical_state == CellPhysicalState.OCCUPIED.value
                 and item is not None
                 and abs(est_height - item.expected_height_mm) > item.height_tolerance_mm
+                and self._is_steady_dimension_mismatch(
+                    cell=cell,
+                    expected_height_mm=item.expected_height_mm,
+                    height_tolerance_mm=item.height_tolerance_mm,
+                    last_tr=last_tr,
+                    now_utc=now_utc,
+                )
             ):
                 dev_mm = abs(est_height - item.expected_height_mm)
                 sev = (

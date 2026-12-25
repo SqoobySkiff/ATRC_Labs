@@ -98,6 +98,7 @@ class BookingService:
         if booking.cell.logical_status in (
             CellLogicalStatus.RESERVED_AWAITING.value,
             CellLogicalStatus.CONFIRMED_OCCUPIED.value,
+            CellLogicalStatus.RESERVED_EXPIRED.value,
         ):
             booking.cell.logical_status = CellLogicalStatus.FREE.value
 

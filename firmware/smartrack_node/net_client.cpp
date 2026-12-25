@@ -2,6 +2,7 @@
 
 #include <HTTPClient.h>
 #include <WiFi.h>
+#include <esp_sntp.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
@@ -23,6 +24,9 @@ int64_t NetClient::daysFromCivil(int64_t y, unsigned m, unsigned d) {
 }
 
 bool NetClient::setSystemEpochUtc(uint32_t epochSec, uint32_t usec) {
+  if (esp_sntp_enabled()) {
+    esp_sntp_stop();
+  }
   struct timeval tv{};
   tv.tv_sec = static_cast<time_t>(epochSec);
   tv.tv_usec = static_cast<suseconds_t>(usec);
@@ -81,9 +85,6 @@ void NetClient::begin(const DeviceConfig& cfg) {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   reconnectWifi(cfg);
-  if (isWifiConnected()) {
-    syncTimeNtp();
-  }
 }
 
 bool NetClient::reconnectWifi(const DeviceConfig& cfg) {
@@ -225,7 +226,7 @@ bool NetClient::checkHealth(const DeviceConfig& cfg) {
     SMARTRACK_JSON_DOC(doc, 512);
     if (deserializeJson(doc, body) == DeserializationError::Ok) {
       const char* ts = doc["timestamp_utc"] | "";
-      if (strlen(ts) > 0 && !timeSynced_) {
+      if (strlen(ts) > 0) {
         syncTimeFromIso(ts);
       }
       ok = strcmp(doc["status"] | "", "ok") == 0;

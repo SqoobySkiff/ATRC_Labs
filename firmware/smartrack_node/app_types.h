@@ -20,7 +20,7 @@
 
 #define SMARTRACK_RING_CAPACITY 1000
 #define SMARTRACK_BATCH_CHUNK 25
-#define SMARTRACK_FIRMWARE_VERSION "1.4.0"
+#define SMARTRACK_FIRMWARE_VERSION "1.4.1"
 
 #define BLE_SERVICE_UUID "0000a000-0000-1000-8000-00805f9b34fb"
 #define BLE_AUTH_CHAR_UUID "0000a001-0000-1000-8000-00805f9b34fb"
@@ -86,6 +86,7 @@ struct DspOutput {
   bool valid;
   bool sensorError;
   bool stateChanged;
+  bool isSettling;
   CellState prevState;
   CellState state;
   uint16_t rawMm;

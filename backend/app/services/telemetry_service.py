@@ -25,6 +25,8 @@ from app.services.discrepancy_service import DiscrepancyService
 from app.services.rack_service import resolve_fsm_and_color
 from app.services.ws_manager import ws_manager
 
+MAX_STREAM_CLOCK_SKEW_SEC = 300
+
 class TelemetryService:
 
     def __init__(self, session: Session) -> None:
@@ -202,7 +204,11 @@ class TelemetryService:
         if cell is None:
             raise EntityNotFoundError(detail=f"{authenticated_rack.code}/{payload.cell_code}")
 
-        recorded_at = payload.recorded_at or datetime.now(timezone.utc)
+        server_now = datetime.now(timezone.utc)
+        if payload.recorded_at is None or abs((server_now - payload.recorded_at).total_seconds()) > MAX_STREAM_CLOCK_SKEW_SEC:
+            recorded_at = server_now
+        else:
+            recorded_at = payload.recorded_at
         if payload.sensor_error:
             new_physical_state = CellPhysicalState.SENSOR_ERROR.value
             effective_is_present = False

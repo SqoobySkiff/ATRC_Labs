@@ -8,7 +8,7 @@ from app.models.booking import Booking, PlacementEvent
 from app.models.cell import Cell
 from app.models.discrepancy import Discrepancy
 from app.models.enums import BookingStatus, DiscrepancyStatus
-from app.models.telemetry import StateTransition
+from app.models.telemetry import StateTransition, TelemetryReading
 from app.repositories.base_repository import BaseRepository
 
 class DiscrepancyRepository(BaseRepository[Discrepancy]):
@@ -60,6 +60,15 @@ class DiscrepancyRepository(BaseRepository[Discrepancy]):
             .limit(1)
         )
         return self._session.scalar(stmt)
+
+    def get_recent_readings(self, cell_id: UUID, limit: int = 3) -> list[TelemetryReading]:
+        stmt = (
+            select(TelemetryReading)
+            .where(TelemetryReading.cell_id == cell_id)
+            .order_by(TelemetryReading.recorded_at.desc())
+            .limit(limit)
+        )
+        return list(self._session.scalars(stmt).all())
 
     def get_latest_placement_event(
         self,

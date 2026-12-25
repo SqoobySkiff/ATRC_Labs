@@ -24,6 +24,7 @@ uint32_t gLastSampleMs = 0;
 uint32_t gLastPrintMs = 0;
 uint32_t gLastFlushMs = 0;
 uint32_t gLastCmdPollMs = 0;
+uint32_t gLastTimeSyncMs = 0;
 uint32_t gLastHeartbeatMs[SMARTRACK_CELL_COUNT] = {0};
 uint16_t gLastSentDistanceMm[SMARTRACK_CELL_COUNT] = {0};
 bool gPrevSensorError[SMARTRACK_CELL_COUNT] = {false};
@@ -174,6 +175,9 @@ void processPendingBleCommand() {
 }
 
 void dispatchTelemetry(uint8_t cellIndex, const DspOutput& dsp, uint32_t nowMs) {
+  if (dsp.isSettling && !dsp.stateChanged && dsp.sensorError == gPrevSensorError[cellIndex]) {
+    return;
+  }
   bool shouldSend = false;
   if (dsp.stateChanged) {
     shouldSend = true;
@@ -273,6 +277,9 @@ void setup() {
     } else {
       gNetClient.checkHealth(gConfig);
     }
+    if (!gNetClient.isTimeSynced()) {
+      gNetClient.syncTimeNtp();
+    }
   } else {
     Serial.println("WiFi offline at boot; type 'help' or 'wifi <ssid> <pass>' in Serial");
   }
@@ -339,6 +346,13 @@ void loop() {
       Serial.printf("Batch synced %u records (remaining=%lu)\n",
                     static_cast<unsigned>(sent),
                     static_cast<unsigned long>(gRingBuffer.count()));
+    }
+  }
+
+  if (gNetClient.isOnline() && !gNetClient.isTimeSynced() && (nowMs - gLastTimeSyncMs) >= 15000UL) {
+    gLastTimeSyncMs = nowMs;
+    if (!gNetClient.pullServerConfig(gConfig, gConfigStore)) {
+      gNetClient.checkHealth(gConfig);
     }
   }
 

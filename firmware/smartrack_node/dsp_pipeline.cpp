@@ -99,6 +99,8 @@ DspOutput CellDspPipeline::process(
   if (!emaInitialized_) {
     emaValue_ = static_cast<float>(medianMm);
     emaInitialized_ = true;
+  } else if (fabsf(static_cast<float>(medianMm) - emaValue_) >= static_cast<float>(cfg.thresholdDeltaMm)) {
+    emaValue_ = static_cast<float>(medianMm);
   } else {
     emaValue_ = emaAlpha * static_cast<float>(medianMm) + (1.0f - emaAlpha) * emaValue_;
   }
@@ -154,6 +156,7 @@ DspOutput CellDspPipeline::process(
     lastStableDistanceMm_ = filteredMm;
   }
 
+  out.isSettling = hasPending_;
   out.state = stableState_;
   return out;
 }
