@@ -271,7 +271,13 @@ export function RemoteCalibrationModal({
     );
   };
 
-  const firmwareNeedsUpdate = rack.firmware_version !== "1.4.0";
+  const fwParts = rack.firmware_version.split(".").map((p) => Number.parseInt(p, 10));
+  const firmwareNeedsUpdate =
+    fwParts.length < 2 ||
+    Number.isNaN(fwParts[0]) ||
+    Number.isNaN(fwParts[1]) ||
+    fwParts[0] < 1 ||
+    (fwParts[0] === 1 && fwParts[1] < 4);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
